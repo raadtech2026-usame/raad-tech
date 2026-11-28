@@ -113,7 +113,6 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(stringsProvider);
     final vehiclesAsync = ref.watch(driverVehiclesProvider);
     final studentsAsync = ref.watch(driverStudentsProvider);
     final changesAsync = ref.watch(driverRosterChangesProvider);
@@ -289,7 +288,7 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
                                         ),
                                       ),
                                     ),
-                                    StatusPill(
+                                    StatusChip(
                                       label: item.approvalStatus.toUpperCase(),
                                       color: color,
                                     ),
@@ -750,9 +749,18 @@ class _DriverEnrollStudentSheetState
                         border: OutlineInputBorder(),
                       ),
                       items: const [
-                        DropdownMenuItem(value: null, child: Text('Lama dooran')),
-                        DropdownMenuItem(value: 'male', child: Text('Lab (Male)')),
-                        DropdownMenuItem(value: 'female', child: Text('Dheddig (Female)')),
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Lama dooran'),
+                        ),
+                        DropdownMenuItem<String?>(
+                          value: 'male',
+                          child: Text('Lab (Male)'),
+                        ),
+                        DropdownMenuItem<String?>(
+                          value: 'female',
+                          child: Text('Dheddig (Female)'),
+                        ),
                       ],
                       onChanged: (v) => setState(() => _children[i].gender = v),
                     ),

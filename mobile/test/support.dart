@@ -141,6 +141,66 @@ class FakeRepository extends RaadRepository {
   @override
   Future<List<DriverStudentOption>> getDriverStudents([String? vehicleId]) =>
       _answer(driverStudents);
+
+  List<Vehicle> driverVehicleList = [];
+  DriverParentLookupResult driverParentLookup = const DriverParentLookupResult(found: false);
+  List<DriverTransferCandidate> driverTransferCandidates = [];
+  List<DriverRosterChangeItem> driverRosterChanges = [];
+
+  @override
+  Future<List<Vehicle>> driverVehicles() => _answer(driverVehicleList);
+
+  @override
+  Future<DriverParentLookupResult> lookupDriverParentByPhone(String phone) =>
+      _answer(driverParentLookup);
+
+  @override
+  Future<void> driverEnrollStudents({
+    String? vehicleId,
+    String? routeId,
+    String? pickupStopId,
+    String? dropoffStopId,
+    String? existingParentId,
+    String? parentFullName,
+    String? parentEmail,
+    String? parentPhone,
+    String? parentAlternatePhone,
+    String? parentAddress,
+    String? parentEmergencyContactName,
+    String? parentEmergencyContactPhone,
+    String? parentNotes,
+    required List<Map<String, dynamic>> children,
+    String? note,
+  }) async {
+    if (failWith != null) throw failWith!;
+  }
+
+  @override
+  Future<List<DriverTransferCandidate>> searchDriverTransferCandidates(
+    String search, {
+    String? vehicleId,
+  }) => _answer(driverTransferCandidates);
+
+  @override
+  Future<void> driverTransferStudent({
+    required String studentId,
+    String? vehicleId,
+    String? routeId,
+    String? pickupStopId,
+    String? dropoffStopId,
+    String? note,
+  }) async {
+    if (failWith != null) throw failWith!;
+  }
+
+  @override
+  Future<void> driverRemoveStudent(String studentId, {String? note}) async {
+    if (failWith != null) throw failWith!;
+  }
+
+  @override
+  Future<List<DriverRosterChangeItem>> myDriverRosterChanges() =>
+      _answer(driverRosterChanges);
 }
 
 class _FakeAuthRepository extends AuthRepository {

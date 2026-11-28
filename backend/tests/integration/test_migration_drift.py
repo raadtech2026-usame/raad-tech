@@ -385,16 +385,18 @@ class TestMigrationDrift(unittest.TestCase):
             pre_grants = asyncio.run(
                 self._query(
                     apg_url,
-                    "SELECT count(*) as cnt FROM role_permissions WHERE permission NOT LIKE 'data_transfer.%'",
+                    "SELECT count(*) as cnt FROM role_permissions "
+                    "WHERE permission NOT LIKE 'data_transfer.%' "
+                    "AND permission NOT LIKE 'transport_ops.driver_roster_changes.%'",
                 )
             )
             initial_pre_count = pre_grants[0]["cnt"]
             self.assertGreater(initial_pre_count, 0)
 
-            # Downgrade b2c3d4e5f6a7 -> a1b2c3d4e5f6
+            # Downgrade a1b2c3d4e5f7 -> ... -> a1b2c3d4e5f6
             self._run_alembic(sa_url, command.downgrade, "a1b2c3d4e5f6")
 
-            # Verify import_batches is dropped
+            # Verify import_batches & driver_roster_changes are dropped
             ib_exists = asyncio.run(
                 self._query(
                     apg_url,
@@ -403,7 +405,15 @@ class TestMigrationDrift(unittest.TestCase):
             )
             self.assertEqual(len(ib_exists), 0, "import_batches table should be dropped after downgrade")
 
-            # Verify data_transfer.* permissions are removed
+            drc_exists = asyncio.run(
+                self._query(
+                    apg_url,
+                    "SELECT 1 FROM information_schema.tables WHERE table_name = 'driver_roster_changes'",
+                )
+            )
+            self.assertEqual(len(drc_exists), 0, "driver_roster_changes table should be dropped after downgrade")
+
+            # Verify data_transfer.* & driver_roster_changes.* permissions are removed
             dt_grants = asyncio.run(
                 self._query(
                     apg_url,
@@ -412,11 +422,21 @@ class TestMigrationDrift(unittest.TestCase):
             )
             self.assertEqual(dt_grants[0]["cnt"], 0)
 
+            drc_grants = asyncio.run(
+                self._query(
+                    apg_url,
+                    "SELECT count(*) as cnt FROM role_permissions WHERE permission LIKE 'transport_ops.driver_roster_changes.%'",
+                )
+            )
+            self.assertEqual(drc_grants[0]["cnt"], 0)
+
             # Verify all other role_permissions remain intact
             post_grants = asyncio.run(
                 self._query(
                     apg_url,
-                    "SELECT count(*) as cnt FROM role_permissions WHERE permission NOT LIKE 'data_transfer.%'",
+                    "SELECT count(*) as cnt FROM role_permissions "
+                    "WHERE permission NOT LIKE 'data_transfer.%' "
+                    "AND permission NOT LIKE 'transport_ops.driver_roster_changes.%'",
                 )
             )
             self.assertEqual(post_grants[0]["cnt"], initial_pre_count)
