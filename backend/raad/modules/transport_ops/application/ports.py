@@ -30,6 +30,7 @@ from decimal import Decimal
 from raad.core.db.unit_of_work import UnitOfWork
 from raad.core.tenancy.principal import Principal, Role
 from raad.modules.transport_ops.domain.repositories import (
+    DriverRosterChangeRepository,
     IncidentNoteRepository,
     IncidentRepository,
     DriverRepository,
@@ -88,6 +89,7 @@ class TransportOpsUnitOfWork(UnitOfWork):
     incidents: IncidentRepository
     incident_notes: IncidentNoteRepository
     attendances: StudentAttendanceRepository
+    driver_roster_changes: DriverRosterChangeRepository
 
 
 class UserProvisioningPort(ABC):
@@ -144,6 +146,14 @@ class StudentBillingPort(ABC):
         billing_start_period: str | None = None,
         actor: Principal,
     ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_student_fees_map(
+        self,
+        student_ids: list[str],
+    ) -> dict[str, tuple[str, str]]:
+        """Returns {student_id: (monthly_fee_decimal_str, currency)} for priced students."""
         raise NotImplementedError
 
 

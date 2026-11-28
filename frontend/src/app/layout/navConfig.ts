@@ -150,6 +150,23 @@ export const organizationNav: NavItem[] = [
   link("Organization Settings", Settings, "/org/settings"),
 ];
 
+/** Driver Portal (`/driver/*`) — self-scoped operational tools mirroring the mobile app
+ * without live video, recordings, or school finance. */
+export const driverNav: NavItem[] = [
+  header("Overview"),
+  link("Today", LayoutDashboard, "/driver"),
+  header("Operations"),
+  link("Trips", CalendarClock, "/driver/trips"),
+  link("Bus Students", Users, "/driver/students"),
+  link("Notifications", Bell, "/driver/notifications"),
+  header("Driver Self-Service"),
+  link("Bus Crew", UsersRound, "/driver/crew"),
+  link("Documents", FileText, "/driver/documents"),
+  link("Unavailability", ClipboardList, "/driver/unavailability"),
+  link("Incidents", ShieldAlert, "/driver/incidents"),
+  link("Account", Settings, "/driver/account"),
+];
+
 /** Filters a nav tree for the given role, then drops any header left with no links beneath it
  * (e.g. Finance Staff loses every item under "Fleet"/"People"/"Operations"/"Admin", so those
  * section headers must disappear too, not render as empty labels). */

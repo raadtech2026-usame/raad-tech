@@ -237,6 +237,118 @@ class RaadRepository {
     final json = await _client.get('/me/invoices');
     return ParentFinanceSummary.fromJson(json);
   }
+
+  // ---- driver bus student management
+  Future<List<Vehicle>> driverVehicles() async {
+    return (await _client.getList('/me/driver-vehicles'))
+        .map((j) => Vehicle.fromJson(j))
+        .whereType<Vehicle>()
+        .toList();
+  }
+
+  Future<DriverParentLookupResult> lookupDriverParentByPhone(String phone) async {
+    final json = await _client.get(
+      '/me/driver-parents/lookup?phone=${Uri.encodeComponent(phone)}',
+    );
+    return DriverParentLookupResult.fromJson(json);
+  }
+
+  Future<void> driverEnrollStudents({
+    String? vehicleId,
+    String? routeId,
+    String? pickupStopId,
+    String? dropoffStopId,
+    String? existingParentId,
+    String? parentFullName,
+    String? parentEmail,
+    String? parentPhone,
+    String? parentAlternatePhone,
+    String? parentAddress,
+    String? parentEmergencyContactName,
+    String? parentEmergencyContactPhone,
+    String? parentNotes,
+    required List<Map<String, dynamic>> children,
+    String? note,
+  }) async {
+    await _client.post(
+      '/me/driver-students',
+      body: {
+        if (vehicleId != null && vehicleId.isNotEmpty) 'vehicle_id': vehicleId,
+        if (routeId != null && routeId.isNotEmpty) 'route_id': routeId,
+        if (pickupStopId != null && pickupStopId.isNotEmpty) 'pickup_stop_id': pickupStopId,
+        if (dropoffStopId != null && dropoffStopId.isNotEmpty) 'dropoff_stop_id': dropoffStopId,
+        if (existingParentId != null && existingParentId.isNotEmpty)
+          'existing_parent_id': existingParentId,
+        if (parentFullName != null && parentFullName.trim().isNotEmpty)
+          'parent_full_name': parentFullName.trim(),
+        if (parentEmail != null && parentEmail.trim().isNotEmpty)
+          'parent_email': parentEmail.trim(),
+        if (parentPhone != null && parentPhone.trim().isNotEmpty)
+          'parent_phone': parentPhone.trim(),
+        if (parentAlternatePhone != null && parentAlternatePhone.trim().isNotEmpty)
+          'parent_alternate_phone': parentAlternatePhone.trim(),
+        if (parentAddress != null && parentAddress.trim().isNotEmpty)
+          'parent_address': parentAddress.trim(),
+        if (parentEmergencyContactName != null && parentEmergencyContactName.trim().isNotEmpty)
+          'parent_emergency_contact_name': parentEmergencyContactName.trim(),
+        if (parentEmergencyContactPhone != null && parentEmergencyContactPhone.trim().isNotEmpty)
+          'parent_emergency_contact_phone': parentEmergencyContactPhone.trim(),
+        if (parentNotes != null && parentNotes.trim().isNotEmpty)
+          'parent_notes': parentNotes.trim(),
+        'children': children,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+  }
+
+  Future<List<DriverTransferCandidate>> searchDriverTransferCandidates(
+    String search, {
+    String? vehicleId,
+  }) async {
+    final query = StringBuffer('search=${Uri.encodeComponent(search)}');
+    if (vehicleId != null && vehicleId.isNotEmpty) {
+      query.write('&vehicle_id=${Uri.encodeComponent(vehicleId)}');
+    }
+    return (await _client.getList('/me/driver-students/transfer-candidates?$query'))
+        .map(DriverTransferCandidate.fromJson)
+        .toList();
+  }
+
+  Future<void> driverTransferStudent({
+    required String studentId,
+    String? vehicleId,
+    String? routeId,
+    String? pickupStopId,
+    String? dropoffStopId,
+    String? note,
+  }) async {
+    await _client.post(
+      '/me/driver-students/transfer',
+      body: {
+        'student_id': studentId,
+        if (vehicleId != null && vehicleId.isNotEmpty) 'vehicle_id': vehicleId,
+        if (routeId != null && routeId.isNotEmpty) 'route_id': routeId,
+        if (pickupStopId != null && pickupStopId.isNotEmpty) 'pickup_stop_id': pickupStopId,
+        if (dropoffStopId != null && dropoffStopId.isNotEmpty) 'dropoff_stop_id': dropoffStopId,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+  }
+
+  Future<void> driverRemoveStudent(String studentId, {String? note}) async {
+    await _client.post(
+      '/me/driver-students/$studentId/remove',
+      body: {
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+  }
+
+  Future<List<DriverRosterChangeItem>> myDriverRosterChanges() async {
+    return (await _client.getList('/me/driver-roster-changes'))
+        .map(DriverRosterChangeItem.fromJson)
+        .toList();
+  }
 }
 
 final repositoryProvider = Provider<RaadRepository>((ref) {
@@ -371,4 +483,13 @@ final driverRoutesProvider = FutureProvider.autoDispose<List<DriverRouteOption>>
 
 final driverStudentsProvider = FutureProvider.autoDispose<List<DriverStudentOption>>(
   (ref) => ref.watch(repositoryProvider).getDriverStudents(),
+);
+
+final driverVehiclesProvider = FutureProvider.autoDispose<List<Vehicle>>(
+  (ref) => ref.watch(repositoryProvider).driverVehicles(),
+);
+
+final driverRosterChangesProvider =
+    FutureProvider.autoDispose<List<DriverRosterChangeItem>>(
+  (ref) => ref.watch(repositoryProvider).myDriverRosterChanges(),
 );

@@ -18,7 +18,9 @@ import { Button } from "../../../shared/components/Button/Button";
 import { IconButton } from "../../../shared/components/IconButton/IconButton";
 import { Input } from "../../../shared/components/Input/Input";
 import { Skeleton } from "../../../shared/components/Skeleton/Skeleton";
+import { Tabs } from "../../../shared/components/Tabs/Tabs";
 import { CreateStudentForm } from "./CreateStudentForm";
+import { DriverRosterReviewSection, getPendingDriverRosterCount } from "./DriverRosterReviewSection";
 import { EditStudentForm } from "./EditStudentForm";
 import { LinkGuardianForm } from "./LinkGuardianForm";
 import { AssignStudentForm } from "../student-assignments/AssignStudentForm";
@@ -181,6 +183,7 @@ export function StudentsPage() {
   const queryClient = useQueryClient();
 
   const [selectedStudent, setSelectedStudent] = useState<StudentSummary | null>(null);
+  const [activeTab, setActiveTab] = useState<"students" | "driver-changes">("students");
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [linkGuardianOpen, setLinkGuardianOpen] = useState(false);
@@ -295,12 +298,39 @@ export function StudentsPage() {
   // actions and the guardian link/unlink actions: both permission sets are granted to the exact
   // same two roles in the seeded matrix.
   const canManage = principal?.role === "founder" || principal?.role === "org_admin";
+  const isOrgAdmin = principal?.role === "org_admin";
+
+  const pendingRosterQuery = useQuery({
+    queryKey: ["org", "driver-roster-changes", "pending-count"],
+    queryFn: getPendingDriverRosterCount,
+    enabled: isOrgAdmin,
+    staleTime: 15_000,
+  });
+  const pendingCount = pendingRosterQuery.data ?? 0;
 
   const detail = detailQuery.data;
 
   return (
     <div className={styles.page}>
-      <div className={styles.toolbar}>
+      {isOrgAdmin && (
+        <Tabs
+          options={[
+            { id: "students", label: "All Students" },
+            {
+              id: "driver-changes",
+              label: pendingCount > 0 ? `Driver Changes (${pendingCount} pending)` : "Driver Changes",
+            },
+          ]}
+          activeId={activeTab}
+          onSelect={(id) => setActiveTab(id as "students" | "driver-changes")}
+        />
+      )}
+
+      {isOrgAdmin && activeTab === "driver-changes" ? (
+        <DriverRosterReviewSection />
+      ) : (
+        <>
+          <div className={styles.toolbar}>
         <FilterChips
           options={STATUS_FILTERS}
           activeId={activeStatusFilter}
@@ -477,6 +507,8 @@ export function StudentsPage() {
         studentName={selectedStudent?.fullName}
         organizationId={detail?.organizationId ?? null}
       />
+        </>
+      )}
     </div>
   );
 }

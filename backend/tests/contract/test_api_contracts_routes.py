@@ -713,6 +713,61 @@ ALLOWED_UNDOCUMENTED_EXTRAS: list[tuple[str, str, str]] = [
         "/api/v1/school-finance/parent-invoices/bulk-payments",
         "School ERP Finance -- bulk mark all unpaid/partial parent invoices on a bus as paid",
     ),
+    (
+        "GET",
+        "/api/v1/me/driver-vehicles",
+        "Driver self-service -- list buses assigned to the calling driver",
+    ),
+    (
+        "GET",
+        "/api/v1/me/driver-parents/lookup",
+        "Driver self-service -- check whether a parent phone already exists in the driver's org",
+    ),
+    (
+        "POST",
+        "/api/v1/me/driver-students",
+        "Driver self-service -- enroll student(s) with new or existing parent onto driver's bus (no fees)",
+    ),
+    (
+        "GET",
+        "/api/v1/me/driver-students/transfer-candidates",
+        "Driver self-service -- search org students eligible to transfer onto driver's bus",
+    ),
+    (
+        "POST",
+        "/api/v1/me/driver-students/transfer",
+        "Driver self-service -- transfer student and siblings onto driver's bus",
+    ),
+    (
+        "POST",
+        "/api/v1/me/driver-students/{student_id}/remove",
+        "Driver self-service -- remove a student from driver's assigned bus",
+    ),
+    (
+        "GET",
+        "/api/v1/me/driver-roster-changes",
+        "Driver self-service -- list driver's own submitted student roster changes",
+    ),
+    (
+        "GET",
+        "/api/v1/driver-roster-changes/pending-count",
+        "Org Admin -- count pending driver roster changes awaiting review",
+    ),
+    (
+        "GET",
+        "/api/v1/driver-roster-changes",
+        "Org Admin -- list driver roster changes for review and fee assignment",
+    ),
+    (
+        "POST",
+        "/api/v1/driver-roster-changes/{change_id}/approve",
+        "Org Admin -- approve a driver roster change and optionally assign monthly fee",
+    ),
+    (
+        "POST",
+        "/api/v1/driver-roster-changes/{change_id}/reject",
+        "Org Admin -- reject a driver roster change and revert bus assignment",
+    ),
 ]
 
 

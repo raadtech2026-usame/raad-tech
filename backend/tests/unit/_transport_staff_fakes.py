@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from raad.core.pagination import FilterCondition, OffsetPage, OffsetPageRequest, SortSpec
 from raad.modules.transport_ops.domain.entities import (
+    DriverRosterChange,
     StaffDocument,
     StaffDocumentType,
     TransportStaff,
@@ -18,6 +19,7 @@ from raad.modules.transport_ops.domain.entities import (
     VehicleStaffAssignment,
 )
 from raad.modules.transport_ops.domain.repositories import (
+    DriverRosterChangeRepository,
     IncidentNoteRepository,
     IncidentRepository,
     OperatingClosureRepository,
@@ -374,6 +376,29 @@ class InMemoryStudentAttendanceRepository(StudentAttendanceRepository):
         return self.records
 
 
+class InMemoryDriverRosterChangeRepository(DriverRosterChangeRepository):
+    def __init__(self) -> None:
+        self.by_id: dict[str, DriverRosterChange] = {}
+
+    async def get(self, change_id):
+        return self.by_id.get(str(change_id))
+
+    def add(self, change: DriverRosterChange) -> None:
+        self.by_id[str(change.id)] = change
+
+    async def list_filtered(self, *, approval_status=None, driver_id=None, limit: int = 200):
+        rows = [
+            c
+            for c in self.by_id.values()
+            if (approval_status is None or c.approval_status == approval_status)
+            and (driver_id is None or c.driver_id == driver_id)
+        ]
+        return sorted(rows, key=lambda c: c.created_at, reverse=True)[:limit]
+
+    async def count_pending(self) -> int:
+        return sum(1 for c in self.by_id.values() if c.approval_status.value == "pending")
+
+
 def attach_staff_repositories(uow) -> None:
     """Gives a fake `TransportOpsUnitOfWork` empty staff repositories."""
     uow.staff_roles = InMemoryTransportStaffRoleRepository()
@@ -388,3 +413,4 @@ def attach_staff_repositories(uow) -> None:
     uow.incidents = InMemoryIncidentRepository()
     uow.incident_notes = InMemoryIncidentNoteRepository()
     uow.attendances = InMemoryStudentAttendanceRepository()
+    uow.driver_roster_changes = InMemoryDriverRosterChangeRepository()

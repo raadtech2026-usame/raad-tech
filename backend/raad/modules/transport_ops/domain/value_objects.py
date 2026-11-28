@@ -606,3 +606,31 @@ class IncidentNoteKind(str, Enum):
     NOTE = "note"
     STATUS_CHANGE = "status_change"
     PARENT_NOTICE = "parent_notice"
+
+
+# ---- Driver bus student management & Org Admin approval --------------------------------------
+
+
+@dataclass(frozen=True)
+class DriverRosterChangeId:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not _ULID_PATTERN.match(self.value):
+            raise DomainError(f"DriverRosterChangeId must be a 26-character ULID: {self.value!r}")
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class DriverRosterActionType(str, Enum):
+    ENROLL_WITH_NEW_PARENT = "enroll_with_new_parent"
+    ENROLL_UNDER_EXISTING_PARENT = "enroll_under_existing_parent"
+    TRANSFER_TO_BUS = "transfer_to_bus"
+    REMOVE_FROM_BUS = "remove_from_bus"
+
+
+class DriverRosterApprovalStatus(str, Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"

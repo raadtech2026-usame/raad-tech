@@ -16,7 +16,7 @@ import type { Role } from "../api/types";
  *   web login, the correct behavior is a clear "use the RAAD mobile app" message, not a broken
  *   or empty dashboard shell.
  */
-export type DashboardType = "platform" | "organization" | "unsupported";
+export type DashboardType = "platform" | "organization" | "driver" | "unsupported";
 
 const DASHBOARD_BY_ROLE: Record<Role, DashboardType> = {
   founder: "platform",
@@ -24,7 +24,7 @@ const DASHBOARD_BY_ROLE: Record<Role, DashboardType> = {
   support_staff: "platform",
   finance_staff: "platform",
   org_admin: "organization",
-  driver: "unsupported",
+  driver: "driver",
   parent: "unsupported",
 };
 
@@ -40,6 +40,8 @@ export function getDashboardHomePath(role: Role): string {
       return "/platform";
     case "organization":
       return "/org";
+    case "driver":
+      return "/driver";
     case "unsupported":
       return "/mobile-only";
   }

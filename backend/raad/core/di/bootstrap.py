@@ -135,6 +135,9 @@ from raad.modules.transport_ops.application.import_services import (
     ImportApplicationService,
 )
 from raad.modules.transport_ops.application.incident_services import IncidentApplicationService
+from raad.modules.transport_ops.application.roster_change_services import (
+    DriverRosterChangeApplicationService,
+)
 from raad.modules.transport_ops.application.operations_services import (
     DailyOperationsApplicationService,
 )
@@ -967,6 +970,16 @@ def build_container(settings: Settings) -> Container:
                 vehicles=container.resolve(VehicleSummaryPort),
                 operations=container.resolve(DailyOperationsApplicationService),
                 incidents=container.resolve(IncidentApplicationService),
+                user_provisioning=container.resolve(UserProvisioningPort),
+            ),
+        )
+        container.bind_singleton(
+            DriverRosterChangeApplicationService,
+            DriverRosterChangeApplicationService(
+                clock=container.resolve(Clock),
+                id_generator=container.resolve(IdGenerator),
+                vehicles=container.resolve(VehicleSummaryPort),
+                student_billing=container.resolve(StudentBillingPort),
             ),
         )
         container.bind_factory(

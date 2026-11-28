@@ -884,6 +884,65 @@ class IncidentParentNoticeNotifier(EventProcessor):
                 )
 
 
+class DriverRosterChangeRecordedNotifier(EventProcessor):
+    """Alerts every active Org Admin when a driver adds, removes, or transfers students."""
+
+    event_type = "DriverRosterChangeRecorded"
+
+    def __init__(self, container: Container, fan_out: _NotificationFanOut | None = None) -> None:
+        self._container = container
+        self._fan_out = fan_out
+
+    async def process(self, event: DomainEvent) -> None:
+        if not event.org_id:
+            return
+        payload = event.payload
+        action_type = str(payload.get("action_type") or "")
+        labels = {
+            "enroll_with_new_parent": "Arday iyo waalid cusub ayuu darawalku baska ku soo daray",
+            "enroll_under_existing_parent": "Arday cusub ayuu darawalku ku soo daray baska",
+            "transfer_to_bus": "Arday ayuu darawalku u soo wareejiyay baska",
+            "remove_from_bus": "Arday ayuu darawalku ka saaray baska",
+        }
+        title = labels.get(action_type, "Isbeddel liiska ardayda baska ah")
+        body = (
+            "Fadlan eeg qaybta ansixinta (Driver Roster Review) si aad u hubiso, u Approve "
+            "gareyso, lacagna ugu qoondeyso."
+        )
+        data = {
+            "kind": "driver_roster_change",
+            "change_id": event.aggregate_id,
+            "action_type": action_type,
+            "student_id": str(payload.get("student_id") or ""),
+            "parent_id": str(payload.get("parent_id") or ""),
+            "vehicle_id": str(payload.get("vehicle_id") or ""),
+        }
+        notification_service = self._container.resolve(NotificationApplicationService)
+        for user_id in await _active_org_admin_ids(self._container, event.org_id):
+            await notification_service.create_notification(
+                CreateNotificationCommand(
+                    organization_id=event.org_id,
+                    recipient_user_id=user_id,
+                    type="system",
+                    title=title,
+                    body=body,
+                    data=data,
+                    trip_id=None,
+                    actor=SYSTEM_PRINCIPAL,
+                ),
+                uow=self._container.resolve(NotificationsUnitOfWork),
+            )
+            if self._fan_out:
+                await self._fan_out._dispatch_push(
+                    user_id=user_id,
+                    title=title,
+                    body=body,
+                    type="driver_roster_change",
+                    data=data,
+                    trip_id=None,
+                )
+
+
 def register_notification_processors(
     registry: EventProcessorRegistry, container: Container
 ) -> None:
@@ -901,3 +960,4 @@ def register_notification_processors(
     registry.register(StaffSelfReportedUnavailabilityNotifier(container, fan_out=fan_out))
     registry.register(SafetyAlertRaisedNotifier(container, fan_out=fan_out))
     registry.register(IncidentParentNoticeNotifier(container, fan_out=fan_out))
+    registry.register(DriverRosterChangeRecordedNotifier(container, fan_out=fan_out))

@@ -20,7 +20,10 @@ from raad.core.tenancy.principal import Principal
 from raad.interfaces.http.deps import get_container, get_current_user
 from raad.modules.transport_ops.api.deps import get_transport_ops_uow
 from raad.modules.transport_ops.application.ports import TransportOpsUnitOfWork
-from raad.modules.transport_ops.application.self_service import SelfServiceApplicationService
+from raad.modules.transport_ops.application.self_service import (
+    DriverEnrollChildInput,
+    SelfServiceApplicationService,
+)
 
 me_transport_router = APIRouter()
 
@@ -137,6 +140,7 @@ class DriverRouteOptionResponse(BaseModel):
     id: str
     name: str
     stop_count: int = 0
+    stops: list[MyStopResponse] = Field(default_factory=list)
 
 
 class DriverStudentOptionResponse(BaseModel):
@@ -144,6 +148,118 @@ class DriverStudentOptionResponse(BaseModel):
     full_name: str
     current_route_name: str | None = None
     current_stop_name: str | None = None
+    vehicle_id: str | None = None
+    vehicle_label: str | None = None
+    parent_id: str | None = None
+    parent_name: str | None = None
+    parent_phone: str | None = None
+
+
+class DriverParentLookupChildResponse(BaseModel):
+    student_id: str
+    full_name: str
+    status: str
+    vehicle_id: str | None = None
+    vehicle_plate_no: str | None = None
+    vehicle_label: str | None = None
+
+
+class DriverParentLookupResponse(BaseModel):
+    found: bool
+    parent_id: str | None = None
+    full_name: str | None = None
+    phone: str | None = None
+    alternate_phone: str | None = None
+    address: str | None = None
+    emergency_contact_name: str | None = None
+    emergency_contact_phone: str | None = None
+    existing_vehicle_ids: list[str] = Field(default_factory=list)
+    existing_vehicle_labels: list[str] = Field(default_factory=list)
+    children: list[DriverParentLookupChildResponse] = Field(default_factory=list)
+
+
+class DriverEnrollChildRequest(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=200)
+    external_ref: str | None = Field(default=None, max_length=64)
+    date_of_birth: date | None = None
+    gender: Literal["male", "female", "other"] | None = None
+    notes: str | None = Field(default=None, max_length=500)
+    relationship: str | None = Field(default=None, max_length=40)
+    is_primary: bool = False
+
+
+class DriverEnrollStudentsRequest(BaseModel):
+    vehicle_id: str | None = None
+    route_id: str | None = None
+    pickup_stop_id: str | None = None
+    dropoff_stop_id: str | None = None
+    existing_parent_id: str | None = None
+    parent_full_name: str | None = Field(default=None, max_length=200)
+    parent_email: str | None = None
+    parent_phone: str | None = Field(default=None, max_length=32)
+    parent_alternate_phone: str | None = Field(default=None, max_length=32)
+    parent_address: str | None = Field(default=None, max_length=255)
+    parent_emergency_contact_name: str | None = Field(default=None, max_length=200)
+    parent_emergency_contact_phone: str | None = Field(default=None, max_length=32)
+    parent_notes: str | None = Field(default=None, max_length=500)
+    children: list[DriverEnrollChildRequest] = Field(..., min_length=1)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class DriverRosterChangeItemResponse(BaseModel):
+    id: str
+    action_type: str
+    approval_status: str
+    vehicle_id: str
+    vehicle_plate_no: str | None = None
+    vehicle_label: str | None = None
+    previous_vehicle_id: str | None = None
+    student_id: str
+    student_name: str
+    parent_id: str | None = None
+    parent_name: str | None = None
+    parent_phone: str | None = None
+    created_new_student: bool
+    created_new_parent: bool
+    note: str | None = None
+    review_note: str | None = None
+    created_at: datetime
+    reviewed_at: datetime | None = None
+
+
+class DriverEnrollStudentsResponse(BaseModel):
+    parent_id: str
+    parent_name: str
+    created_new_parent: bool
+    vehicle_id: str
+    students: list[MyTripStudentResponse]
+    changes: list[DriverRosterChangeItemResponse]
+
+
+class DriverTransferCandidateResponse(BaseModel):
+    student_id: str
+    full_name: str
+    status: str
+    current_vehicle_id: str | None = None
+    current_vehicle_label: str | None = None
+    current_route_name: str | None = None
+    parent_id: str | None = None
+    parent_name: str | None = None
+    parent_phone: str | None = None
+    sibling_count: int = 0
+
+
+class DriverTransferStudentRequest(BaseModel):
+    student_id: str
+    vehicle_id: str | None = None
+    route_id: str | None = None
+    pickup_stop_id: str | None = None
+    dropoff_stop_id: str | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class DriverRemoveStudentRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
 
 
 class MyCrewResponse(BaseModel):
@@ -559,6 +675,160 @@ async def report_my_incident(
         uow=uow,
     )
     return MyIncidentResponse.model_validate(asdict(incident))
+
+
+# ---- driver bus student management (Web & Mobile, self-scoped to driver's assigned bus) ------
+
+
+@me_transport_router.get(
+    "/driver-vehicles",
+    response_model=list[MyVehicleResponse],
+    summary="List buses assigned to the calling driver",
+)
+async def list_my_driver_vehicles(
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> list[MyVehicleResponse]:
+    items = await service.driver_my_vehicles(principal, uow=uow)
+    return [MyVehicleResponse.model_validate(asdict(v)) for v in items]
+
+
+@me_transport_router.get(
+    "/driver-parents/lookup",
+    response_model=DriverParentLookupResponse,
+    summary="Check whether a parent phone number already exists in this organization",
+)
+async def lookup_driver_parent_by_phone(
+    phone: str = Query(..., min_length=4, max_length=32),
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverParentLookupResponse:
+    result = await service.driver_lookup_parent_by_phone(principal, phone=phone, uow=uow)
+    return DriverParentLookupResponse.model_validate(asdict(result))
+
+
+@me_transport_router.post(
+    "/driver-students",
+    response_model=DriverEnrollStudentsResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Driver enrolls student(s) (with existing or new parent, no fees) onto their bus",
+)
+async def driver_enroll_students(
+    body: DriverEnrollStudentsRequest,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverEnrollStudentsResponse:
+    result = await service.driver_enroll_students(
+        principal,
+        vehicle_id=body.vehicle_id,
+        route_id=body.route_id,
+        pickup_stop_id=body.pickup_stop_id,
+        dropoff_stop_id=body.dropoff_stop_id,
+        existing_parent_id=body.existing_parent_id,
+        parent_full_name=body.parent_full_name,
+        parent_email=body.parent_email,
+        parent_phone=body.parent_phone,
+        parent_alternate_phone=body.parent_alternate_phone,
+        parent_address=body.parent_address,
+        parent_emergency_contact_name=body.parent_emergency_contact_name,
+        parent_emergency_contact_phone=body.parent_emergency_contact_phone,
+        parent_notes=body.parent_notes,
+        children=[
+            DriverEnrollChildInput(
+                full_name=c.full_name,
+                external_ref=c.external_ref,
+                date_of_birth=c.date_of_birth,
+                gender=c.gender,
+                notes=c.notes,
+                relationship=c.relationship,
+                is_primary=c.is_primary,
+            )
+            for c in body.children
+        ],
+        note=body.note,
+        uow=uow,
+    )
+    return DriverEnrollStudentsResponse.model_validate(asdict(result))
+
+
+@me_transport_router.get(
+    "/driver-students/transfer-candidates",
+    response_model=list[DriverTransferCandidateResponse],
+    summary="Search organization students eligible to transfer onto the driver's bus",
+)
+async def search_driver_transfer_candidates(
+    search: str = Query(..., min_length=2, max_length=120),
+    vehicle_id: str | None = Query(default=None),
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> list[DriverTransferCandidateResponse]:
+    items = await service.driver_search_transfer_candidates(
+        principal, search=search, target_vehicle_id=vehicle_id, uow=uow
+    )
+    return [DriverTransferCandidateResponse.model_validate(asdict(i)) for i in items]
+
+
+@me_transport_router.post(
+    "/driver-students/transfer",
+    response_model=list[DriverRosterChangeItemResponse],
+    summary="Transfer a student (and siblings in the same family) onto the driver's bus",
+)
+async def driver_transfer_student(
+    body: DriverTransferStudentRequest,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> list[DriverRosterChangeItemResponse]:
+    items = await service.driver_transfer_student(
+        principal,
+        student_id=body.student_id,
+        vehicle_id=body.vehicle_id,
+        route_id=body.route_id,
+        pickup_stop_id=body.pickup_stop_id,
+        dropoff_stop_id=body.dropoff_stop_id,
+        note=body.note,
+        uow=uow,
+    )
+    return [DriverRosterChangeItemResponse.model_validate(asdict(i)) for i in items]
+
+
+@me_transport_router.post(
+    "/driver-students/{student_id}/remove",
+    response_model=DriverRosterChangeItemResponse,
+    summary="Remove a student from the driver's assigned bus",
+)
+async def driver_remove_student(
+    student_id: str,
+    body: DriverRemoveStudentRequest | None = None,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverRosterChangeItemResponse:
+    item = await service.driver_remove_student(
+        principal,
+        student_id=student_id,
+        note=body.note if body else None,
+        uow=uow,
+    )
+    return DriverRosterChangeItemResponse.model_validate(asdict(item))
+
+
+@me_transport_router.get(
+    "/driver-roster-changes",
+    response_model=list[DriverRosterChangeItemResponse],
+    summary="List the calling driver's submitted student changes and approval status",
+)
+async def list_my_driver_roster_changes(
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> list[DriverRosterChangeItemResponse]:
+    items = await service.driver_my_roster_changes(principal, uow=uow)
+    return [DriverRosterChangeItemResponse.model_validate(asdict(i)) for i in items]
 
 
 __all__ = ["me_transport_router"]

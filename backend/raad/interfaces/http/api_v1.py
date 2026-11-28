@@ -64,6 +64,7 @@ from raad.modules.transport_ops.api.imports_router import imports_router
 from raad.modules.transport_ops.api.me_routers import me_transport_router
 from raad.modules.transport_ops.api.routers import (
     daily_operations_router,
+    driver_roster_changes_router,
     drivers_router,
     incidents_router,
     operating_closures_router,
@@ -190,6 +191,11 @@ api_router.include_router(
 )
 # ADR-0056 — the incident log.
 api_router.include_router(incidents_router, prefix="/incidents", tags=["transport-ops"])
+api_router.include_router(
+    driver_roster_changes_router,
+    prefix="/driver-roster-changes",
+    tags=["transport-ops"],
+)
 api_router.include_router(imports_router, prefix="/imports", tags=["imports"])
 api_router.include_router(
     data_transfer_admin_router,

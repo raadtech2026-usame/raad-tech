@@ -115,6 +115,11 @@ class InMemoryParentRepository(ParentRepository):
             (p for p in self.by_id.values() if str(p.user_id) == str(user_id)), None
         )
 
+    async def get_by_phone(self, phone: str) -> Parent | None:
+        return next(
+            (p for p in self.by_id.values() if p.phone and str(p.phone) == phone), None
+        )
+
     def add(self, parent: Parent) -> None:
         self.by_id[str(parent.id)] = parent
 

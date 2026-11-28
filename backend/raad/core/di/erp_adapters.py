@@ -287,3 +287,18 @@ class TransportOpsStudentBillingAdapter(StudentBillingPort):
             transport_ops_uow=transport_uow,
         )
 
+    async def get_student_fees_map(
+        self,
+        student_ids: list[str],
+    ) -> dict[str, tuple[str, str]]:
+        from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
+        from raad.modules.school_erp.application.services import ParentFinanceApplicationService
+
+        erp_service: ParentFinanceApplicationService = self._container.resolve(
+            ParentFinanceApplicationService
+        )
+        erp_uow: SchoolErpUnitOfWork = self._container.resolve(SchoolErpUnitOfWork)
+        return await erp_service.get_student_fees_map(
+            student_ids, school_erp_uow=erp_uow
+        )
+

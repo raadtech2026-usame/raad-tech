@@ -13,8 +13,12 @@ describe("getDashboardType", () => {
     expect(getDashboardType("org_admin")).toBe("organization");
   });
 
-  it.each(["driver", "parent"] as Role[])("maps %s to unsupported (mobile-only)", (role) => {
-    expect(getDashboardType(role)).toBe("unsupported");
+  it("maps driver to the driver dashboard", () => {
+    expect(getDashboardType("driver")).toBe("driver");
+  });
+
+  it("maps parent to unsupported (mobile-only)", () => {
+    expect(getDashboardType("parent")).toBe("unsupported");
   });
 });
 
@@ -28,8 +32,8 @@ describe("getDashboardHomePath", () => {
     expect(getDashboardHomePath("org_admin")).toBe("/org");
   });
 
-  it("sends driver/parent to /mobile-only", () => {
-    expect(getDashboardHomePath("driver")).toBe("/mobile-only");
+  it("sends driver to /driver and parent to /mobile-only", () => {
+    expect(getDashboardHomePath("driver")).toBe("/driver");
     expect(getDashboardHomePath("parent")).toBe("/mobile-only");
   });
 });

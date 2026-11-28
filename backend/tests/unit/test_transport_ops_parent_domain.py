@@ -508,6 +508,16 @@ class ParentRepositoryInterfaceTests(unittest.TestCase):
                     None,
                 )
 
+            async def get_by_phone(self, phone: str) -> Parent | None:
+                return next(
+                    (
+                        p
+                        for p in self._parents.values()
+                        if p.phone and str(p.phone) == phone
+                    ),
+                    None,
+                )
+
             def add(self, parent: Parent) -> None:
                 self._parents[str(parent.id)] = parent
 

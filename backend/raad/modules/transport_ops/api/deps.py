@@ -26,6 +26,9 @@ from raad.modules.transport_ops.application.import_services import (
     ImportApplicationService,
 )
 from raad.modules.transport_ops.application.incident_services import IncidentApplicationService
+from raad.modules.transport_ops.application.roster_change_services import (
+    DriverRosterChangeApplicationService,
+)
 from raad.modules.transport_ops.application.operations_services import (
     DailyOperationsApplicationService,
 )
@@ -117,3 +120,9 @@ def get_import_service(
     container: Container = Depends(get_container),
 ) -> ImportApplicationService:
     return container.resolve(ImportApplicationService)
+
+
+def get_driver_roster_change_service(
+    container: Container = Depends(get_container),
+) -> DriverRosterChangeApplicationService:
+    return container.resolve(DriverRosterChangeApplicationService)

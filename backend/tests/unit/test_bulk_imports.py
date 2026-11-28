@@ -211,6 +211,15 @@ class FakeStudentBillingPort(StudentBillingPort):
             "billing_start_period": billing_start_period,
         }
 
+    async def get_student_fees_map(
+        self, student_ids: list[str]
+    ) -> dict[str, tuple[str, str]]:
+        return {
+            sid: (str(self.fees[sid]["monthly_fee"]), str(self.fees[sid]["currency"]))
+            for sid in student_ids
+            if sid in self.fees
+        }
+
 
 class FakeTransportOpsUnitOfWork(TransportOpsUnitOfWork):
     def __init__(

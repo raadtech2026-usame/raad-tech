@@ -1552,6 +1552,23 @@ class ParentFinanceApplicationService:
             await school_erp_uow.commit()
             return student_billing_fee_to_dto(profile)
 
+    async def get_student_fees_map(
+        self,
+        student_ids: list[str],
+        *,
+        school_erp_uow: SchoolErpUnitOfWork,
+    ) -> dict[str, tuple[str, str]]:
+        if not student_ids:
+            return {}
+        async with school_erp_uow:
+            profiles = await school_erp_uow.student_billing_profiles.list_by_students(
+                student_ids
+            )
+            return {
+                sid: (_money(profile.monthly_fee.amount), profile.monthly_fee.currency)
+                for sid, profile in profiles.items()
+            }
+
     async def get_parent_student_fees(
         self,
         parent_id: str,

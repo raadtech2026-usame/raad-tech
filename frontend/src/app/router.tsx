@@ -11,7 +11,7 @@ import { MobileOnlyPage } from "./MobileOnlyPage";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { DashboardHomePage } from "./DashboardHomePage";
 import { AppShell } from "./layout/AppShell";
-import { platformNav, organizationNav, type NavItem } from "./layout/navConfig";
+import { platformNav, organizationNav, driverNav, type NavItem } from "./layout/navConfig";
 import { LoadingScreen } from "../shared/components/LoadingScreen/LoadingScreen";
 import { useAuthStore } from "../shared/stores/authStore";
 import { getDashboardHomePath } from "../shared/auth/dashboard";
@@ -37,6 +37,16 @@ import { ReportsPage } from "../features/reports/ReportsPage";
 import { SystemSettingsPage } from "../features/admin/settings/SystemSettingsPage";
 import { AuditLogPage } from "../features/admin/audit/AuditLogPage";
 import { OrgSettingsPage } from "../features/organizations/settings/OrgSettingsPage";
+import { DriverTodayPage } from "../features/driver-portal/DriverTodayPage";
+import { DriverTripsPage } from "../features/driver-portal/DriverTripsPage";
+import { DriverStudentsPage } from "../features/driver-portal/DriverStudentsPage";
+import {
+  DriverAccountPage,
+  DriverCrewPage,
+  DriverDocumentsPage,
+  DriverIncidentsPage,
+  DriverUnavailabilityPage,
+} from "../features/driver-portal/DriverSelfServicePages";
 
 
 /**
@@ -83,6 +93,7 @@ function Lazy({ children }: { children: ReactNode }) {
 
 const PLATFORM_ROLES: Role[] = ["founder", "regional_manager", "support_staff", "finance_staff"];
 const ORGANIZATION_ROLES: Role[] = ["org_admin"];
+const DRIVER_ROLES: Role[] = ["driver"];
 
 /** `/` itself is never a page — it sends an authenticated user to their own dashboard's home
  * ("automatically redirect users to the correct dashboard according to their assigned role"),
@@ -257,6 +268,17 @@ const ORGANIZATION_BUILT_ROUTES: Record<string, ReactNode> = {
   "/org/settings": <OrgSettingsPage />,
 };
 
+const DRIVER_BUILT_ROUTES: Record<string, ReactNode> = {
+  "/driver/trips": <DriverTripsPage />,
+  "/driver/students": <DriverStudentsPage />,
+  "/driver/notifications": <NotificationsPage />,
+  "/driver/crew": <DriverCrewPage />,
+  "/driver/documents": <DriverDocumentsPage />,
+  "/driver/unavailability": <DriverUnavailabilityPage />,
+  "/driver/incidents": <DriverIncidentsPage />,
+  "/driver/account": <DriverAccountPage />,
+};
+
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
   {
@@ -336,6 +358,18 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <DashboardHomePage /> },
       ...buildFeatureRoutes(organizationNav, "/org", ORGANIZATION_BUILT_ROUTES),
+    ],
+  },
+  {
+    path: "/driver",
+    element: (
+      <RouteGuard allowedRoles={DRIVER_ROLES} enforcePasswordChange>
+        <AppShell nav={driverNav} notificationsPath="/driver/notifications" />
+      </RouteGuard>
+    ),
+    children: [
+      { index: true, element: <DriverTodayPage /> },
+      ...buildFeatureRoutes(driverNav, "/driver", DRIVER_BUILT_ROUTES),
     ],
   },
   { path: "/", element: <RootRedirect /> },

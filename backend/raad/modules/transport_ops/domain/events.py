@@ -1364,3 +1364,84 @@ def incident_note_added(
         occurred_at=occurred_at,
         payload={"incident_id": incident_id, "kind": kind, "actor_id": actor_id},
     )
+
+
+def driver_roster_change_recorded(
+    *,
+    change_id: str,
+    organization_id: str,
+    driver_id: str,
+    vehicle_id: str,
+    action_type: str,
+    student_id: str,
+    parent_id: str | None,
+    created_new_student: bool,
+    created_new_parent: bool,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="DriverRosterChangeRecorded",
+        aggregate_type="DriverRosterChange",
+        aggregate_id=change_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "driver_id": driver_id,
+            "vehicle_id": vehicle_id,
+            "action_type": action_type,
+            "student_id": student_id,
+            "parent_id": parent_id,
+            "created_new_student": created_new_student,
+            "created_new_parent": created_new_parent,
+            "actor_id": actor_id,
+        },
+    )
+
+
+def driver_roster_change_approved(
+    *,
+    change_id: str,
+    organization_id: str,
+    student_id: str,
+    parent_id: str | None,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="DriverRosterChangeApproved",
+        aggregate_type="DriverRosterChange",
+        aggregate_id=change_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "student_id": student_id,
+            "parent_id": parent_id,
+            "actor_id": actor_id,
+        },
+    )
+
+
+def driver_roster_change_rejected(
+    *,
+    change_id: str,
+    organization_id: str,
+    student_id: str,
+    parent_id: str | None,
+    review_note: str | None,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="DriverRosterChangeRejected",
+        aggregate_type="DriverRosterChange",
+        aggregate_id=change_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "student_id": student_id,
+            "parent_id": parent_id,
+            "review_note": review_note,
+            "actor_id": actor_id,
+        },
+    )

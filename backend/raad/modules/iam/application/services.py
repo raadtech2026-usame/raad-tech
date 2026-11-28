@@ -144,6 +144,12 @@ def _enforce_creation_scope(
     from raad.core.tenancy.principal import Principal  # local import avoids a cycle risk
 
     assert isinstance(actor, Principal)
+    if actor.role is Role.DRIVER:
+        if role is not Role.PARENT or organization_id != actor.org_id:
+            raise AuthorizationError(
+                "driver may only provision parent users within their own organization."
+            )
+        return
     if actor.role is not Role.ORG_ADMIN:
         return
     if role not in _ORG_ADMIN_CREATABLE_ROLES:

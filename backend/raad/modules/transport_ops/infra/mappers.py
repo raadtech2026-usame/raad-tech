@@ -41,6 +41,7 @@ from datetime import datetime
 
 from raad.modules.transport_ops.domain.entities import (
     Driver,
+    DriverRosterChange,
     Parent,
     Route,
     Incident,
@@ -62,6 +63,9 @@ from raad.modules.transport_ops.domain.entities import (
 )
 from raad.modules.transport_ops.domain.value_objects import (
     DriverId,
+    DriverRosterActionType,
+    DriverRosterApprovalStatus,
+    DriverRosterChangeId,
     DriverStatus,
     Gender,
     OrganizationId,
@@ -103,6 +107,7 @@ from raad.modules.transport_ops.domain.value_objects import (
 )
 from raad.modules.transport_ops.infra.models import (
     DriverModel,
+    DriverRosterChangeModel,
     ParentModel,
     RouteModel,
     StopModel,
@@ -861,4 +866,59 @@ def model_to_incident_note(model: IncidentNoteModel) -> IncidentNote:
         body=model.body,
         author_id=model.author_id.strip() if model.author_id else None,
         created_at=model.created_at,
+    )
+
+
+def driver_roster_change_to_model(
+    change: DriverRosterChange, *, existing: DriverRosterChangeModel | None = None
+) -> DriverRosterChangeModel:
+    model = existing if existing is not None else DriverRosterChangeModel(id=str(change.id))
+    model.organization_id = str(change.organization_id)
+    model.driver_id = str(change.driver_id)
+    model.vehicle_id = str(change.vehicle_id)
+    model.previous_vehicle_id = _str_or_none(change.previous_vehicle_id)
+    model.action_type = change.action_type.value
+    model.approval_status = change.approval_status.value
+    model.student_id = str(change.student_id)
+    model.parent_id = _str_or_none(change.parent_id)
+    model.student_assignment_id = _str_or_none(change.student_assignment_id)
+    model.previous_assignment_id = _str_or_none(change.previous_assignment_id)
+    model.route_id = _str_or_none(change.route_id)
+    model.pickup_stop_id = _str_or_none(change.pickup_stop_id)
+    model.dropoff_stop_id = _str_or_none(change.dropoff_stop_id)
+    model.created_new_student = change.created_new_student
+    model.created_new_parent = change.created_new_parent
+    model.note = change.note
+    model.reviewed_by_user_id = change.reviewed_by_user_id
+    model.reviewed_at = _to_naive_utc(change.reviewed_at)
+    model.review_note = change.review_note
+    model.created_at = _to_naive_utc(change.created_at)
+    model.updated_at = _to_naive_utc(change.updated_at)
+    return model
+
+
+def model_to_driver_roster_change(model: DriverRosterChangeModel) -> DriverRosterChange:
+    return DriverRosterChange(
+        id=DriverRosterChangeId(model.id.strip()),
+        organization_id=OrganizationId(model.organization_id.strip()),
+        driver_id=DriverId(model.driver_id.strip()),
+        vehicle_id=VehicleId(model.vehicle_id.strip()),
+        previous_vehicle_id=_id_or_none(VehicleId, model.previous_vehicle_id),
+        action_type=DriverRosterActionType(model.action_type),
+        approval_status=DriverRosterApprovalStatus(model.approval_status),
+        student_id=StudentId(model.student_id.strip()),
+        parent_id=_id_or_none(ParentId, model.parent_id),
+        student_assignment_id=_id_or_none(StudentAssignmentId, model.student_assignment_id),
+        previous_assignment_id=_id_or_none(StudentAssignmentId, model.previous_assignment_id),
+        route_id=_id_or_none(RouteId, model.route_id),
+        pickup_stop_id=_id_or_none(StopId, model.pickup_stop_id),
+        dropoff_stop_id=_id_or_none(StopId, model.dropoff_stop_id),
+        created_new_student=bool(model.created_new_student),
+        created_new_parent=bool(model.created_new_parent),
+        note=model.note,
+        reviewed_by_user_id=model.reviewed_by_user_id.strip() if model.reviewed_by_user_id else None,
+        reviewed_at=model.reviewed_at,
+        review_note=model.review_note,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
     )

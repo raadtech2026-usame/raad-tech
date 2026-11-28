@@ -795,3 +795,50 @@ class StudentAttendanceModel(AuditedTableMixin, Base):
     marked_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
     notes: Mapped[str | None] = mapped_column(VARCHAR(255), nullable=True)
 
+
+class DriverRosterChangeModel(AuditedTableMixin, Base):
+    """Queue of driver-initiated bus student changes awaiting Org Admin review/pricing."""
+
+    __tablename__ = "driver_roster_changes"
+    __table_args__ = (
+        Index("ix_driver_roster_changes__org_status", "organization_id", "approval_status"),
+    )
+
+    organization_id: Mapped[str] = mapped_column(CHAR(26), nullable=False, index=True)
+    driver_id: Mapped[str] = mapped_column(
+        CHAR(26), ForeignKey("drivers.id"), nullable=False, index=True
+    )
+    vehicle_id: Mapped[str] = mapped_column(CHAR(26), nullable=False, index=True)
+    previous_vehicle_id: Mapped[str | None] = mapped_column(CHAR(26), nullable=True)
+    action_type: Mapped[str] = mapped_column(VARCHAR(40), nullable=False)
+    approval_status: Mapped[str] = mapped_column(
+        VARCHAR(24), nullable=False, default="pending", index=True
+    )
+    student_id: Mapped[str] = mapped_column(
+        CHAR(26), ForeignKey("students.id"), nullable=False, index=True
+    )
+    parent_id: Mapped[str | None] = mapped_column(
+        CHAR(26), ForeignKey("parents.id"), nullable=True, index=True
+    )
+    student_assignment_id: Mapped[str | None] = mapped_column(
+        CHAR(26), ForeignKey("student_assignments.id"), nullable=True
+    )
+    previous_assignment_id: Mapped[str | None] = mapped_column(
+        CHAR(26), ForeignKey("student_assignments.id"), nullable=True
+    )
+    route_id: Mapped[str | None] = mapped_column(
+        CHAR(26), ForeignKey("routes.id"), nullable=True
+    )
+    pickup_stop_id: Mapped[str | None] = mapped_column(
+        CHAR(26), ForeignKey("stops.id"), nullable=True
+    )
+    dropoff_stop_id: Mapped[str | None] = mapped_column(
+        CHAR(26), ForeignKey("stops.id"), nullable=True
+    )
+    created_new_student: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_new_parent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    note: Mapped[str | None] = mapped_column(VARCHAR(500), nullable=True)
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(CHAR(26), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(VARCHAR(500), nullable=True)
+

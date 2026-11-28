@@ -11,6 +11,7 @@ import '../common/notifications_screen.dart';
 import '../common/profile_screen.dart';
 import '../parent/parent_screens.dart' show TripTile;
 import 'driver_self_service.dart';
+import 'driver_students_screen.dart';
 
 /// The Driver experience: Today, Trips, Notifications, More.
 ///
@@ -144,6 +145,15 @@ class DriverTodayScreen extends ConsumerWidget {
                 showNotice(context, s.noTripsToday);
               }
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.groups_rounded),
+            tooltip: 'Ardayda Baska',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DriverStudentsScreen(),
+              ),
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.add_location_alt_rounded),
@@ -517,6 +527,11 @@ class DriverMoreScreen extends ConsumerWidget {
       title: s.navMore,
       extra: [
         const SizedBox(height: 8),
+        entry(
+          Icons.groups_2_rounded,
+          'Ardayda Baska',
+          () => const DriverStudentsScreen(),
+        ),
         entry(Icons.groups_rounded, s.crew, () => const CrewScreen()),
         entry(
           Icons.description_rounded,
@@ -952,6 +967,15 @@ class _DriverTripAttendanceScreenState
       appBar: AppBar(
         title: Text(s.attendanceTitle),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.groups_rounded),
+            tooltip: 'Ardayda Baska',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DriverStudentsScreen(),
+              ),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.add_location_alt_rounded),
             tooltip: s.assignStudentStop,

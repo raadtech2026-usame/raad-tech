@@ -195,6 +195,7 @@ from datetime import date, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import BaseModel, Field
 
 from raad.core.errors.exceptions import (
     ConflictError,
@@ -222,6 +223,7 @@ from raad.modules.transport_ops.api.deps import (
     get_student_service,
     get_transport_ops_uow,
     get_daily_operations_service,
+    get_driver_roster_change_service,
     get_incident_service,
     get_transport_staff_service,
     get_trip_service,
@@ -414,6 +416,10 @@ from raad.modules.transport_ops.application.incident_services import (
     IncidentDTO,
     RecordIncidentCommand,
 )
+from raad.modules.transport_ops.application.roster_change_services import (
+    DriverRosterChangeApplicationService,
+    DriverRosterChangeDTO,
+)
 from raad.modules.transport_ops.application.operations_services import (
     DailyOperationsApplicationService,
 )
@@ -436,6 +442,7 @@ routes_router = APIRouter()
 trips_router = APIRouter()
 drivers_router = APIRouter()
 student_assignments_router = APIRouter()
+driver_roster_changes_router = APIRouter()
 
 
 def _student_dto_to_response(student: StudentDTO) -> StudentResponse:
@@ -3329,3 +3336,189 @@ async def notify_incident_parents(
     return _incident_to_response(
         await service.notify_parents(incident_id, body.message, actor=principal, uow=uow), principal
     )
+
+
+# ---- Org Admin review/approval queue for driver-initiated roster changes -------------------
+
+
+class DriverRosterChangeResponse(BaseModel):
+    id: str
+    organization_id: str
+    driver_id: str
+    driver_name: str | None = None
+    vehicle_id: str
+    vehicle_plate_no: str | None = None
+    vehicle_label: str | None = None
+    previous_vehicle_id: str | None = None
+    previous_vehicle_plate_no: str | None = None
+    previous_vehicle_label: str | None = None
+    action_type: str
+    approval_status: str
+    student_id: str
+    student_name: str
+    parent_id: str | None = None
+    parent_name: str | None = None
+    parent_phone: str | None = None
+    student_assignment_id: str | None = None
+    previous_assignment_id: str | None = None
+    route_id: str | None = None
+    route_name: str | None = None
+    created_new_student: bool
+    created_new_parent: bool
+    has_monthly_fee: bool
+    monthly_fee: str | None = None
+    currency: str | None = None
+    note: str | None = None
+    reviewed_by_user_id: str | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DriverRosterChangeListResponse(BaseModel):
+    pending_count: int
+    items: list[DriverRosterChangeResponse]
+
+
+class DriverRosterPendingCountResponse(BaseModel):
+    pending_count: int
+
+
+class ApproveDriverRosterChangeRequest(BaseModel):
+    review_note: str | None = Field(default=None, max_length=500)
+    monthly_fee: str | None = None
+    currency: str = Field(default="USD", min_length=3, max_length=3)
+    due_day: int = Field(default=10, ge=1, le=28)
+    billing_start_period: str | None = None
+
+
+class RejectDriverRosterChangeRequest(BaseModel):
+    review_note: str | None = Field(default=None, max_length=500)
+
+
+def _roster_change_to_response(dto: DriverRosterChangeDTO) -> DriverRosterChangeResponse:
+    return DriverRosterChangeResponse(
+        id=dto.id,
+        organization_id=dto.organization_id,
+        driver_id=dto.driver_id,
+        driver_name=dto.driver_name,
+        vehicle_id=dto.vehicle_id,
+        vehicle_plate_no=dto.vehicle_plate_no,
+        vehicle_label=dto.vehicle_label,
+        previous_vehicle_id=dto.previous_vehicle_id,
+        previous_vehicle_plate_no=dto.previous_vehicle_plate_no,
+        previous_vehicle_label=dto.previous_vehicle_label,
+        action_type=dto.action_type,
+        approval_status=dto.approval_status,
+        student_id=dto.student_id,
+        student_name=dto.student_name,
+        parent_id=dto.parent_id,
+        parent_name=dto.parent_name,
+        parent_phone=dto.parent_phone,
+        student_assignment_id=dto.student_assignment_id,
+        previous_assignment_id=dto.previous_assignment_id,
+        route_id=dto.route_id,
+        route_name=dto.route_name,
+        created_new_student=dto.created_new_student,
+        created_new_parent=dto.created_new_parent,
+        has_monthly_fee=dto.has_monthly_fee,
+        monthly_fee=dto.monthly_fee,
+        currency=dto.currency,
+        note=dto.note,
+        reviewed_by_user_id=dto.reviewed_by_user_id,
+        reviewed_at=dto.reviewed_at,
+        review_note=dto.review_note,
+        created_at=dto.created_at,
+        updated_at=dto.updated_at,
+    )
+
+
+@driver_roster_changes_router.get(
+    "/pending-count",
+    response_model=DriverRosterPendingCountResponse,
+    summary="Count pending driver roster changes awaiting Org Admin approval",
+)
+async def count_pending_driver_roster_changes(
+    principal: Principal = Depends(
+        require_permission(Permission("transport_ops.driver_roster_changes.list"))
+    ),
+    service: DriverRosterChangeApplicationService = Depends(get_driver_roster_change_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverRosterPendingCountResponse:
+    del principal
+    return DriverRosterPendingCountResponse(
+        pending_count=await service.pending_count(uow=uow)
+    )
+
+
+@driver_roster_changes_router.get(
+    "",
+    response_model=DriverRosterChangeListResponse,
+    summary="List driver-initiated student roster changes for Org Admin review",
+)
+async def list_driver_roster_changes(
+    approval_status: str | None = Query(default=None),
+    principal: Principal = Depends(
+        require_permission(Permission("transport_ops.driver_roster_changes.list"))
+    ),
+    service: DriverRosterChangeApplicationService = Depends(get_driver_roster_change_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverRosterChangeListResponse:
+    result = await service.list_changes(
+        principal, approval_status=approval_status, uow=uow
+    )
+    return DriverRosterChangeListResponse(
+        pending_count=result.pending_count,
+        items=[_roster_change_to_response(item) for item in result.items],
+    )
+
+
+@driver_roster_changes_router.post(
+    "/{change_id}/approve",
+    response_model=DriverRosterChangeResponse,
+    summary="Approve a driver roster change and optionally assign the student's monthly fee",
+)
+async def approve_driver_roster_change(
+    change_id: str,
+    body: ApproveDriverRosterChangeRequest | None = None,
+    principal: Principal = Depends(
+        require_permission(Permission("transport_ops.driver_roster_changes.approve"))
+    ),
+    service: DriverRosterChangeApplicationService = Depends(get_driver_roster_change_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverRosterChangeResponse:
+    dto = await service.approve_change(
+        principal,
+        change_id=change_id,
+        review_note=body.review_note if body else None,
+        monthly_fee=body.monthly_fee if body else None,
+        currency=body.currency if body else "USD",
+        due_day=body.due_day if body else 10,
+        billing_start_period=body.billing_start_period if body else None,
+        uow=uow,
+    )
+    return _roster_change_to_response(dto)
+
+
+@driver_roster_changes_router.post(
+    "/{change_id}/reject",
+    response_model=DriverRosterChangeResponse,
+    summary="Reject a driver roster change and revert the student assignment",
+)
+async def reject_driver_roster_change(
+    change_id: str,
+    body: RejectDriverRosterChangeRequest | None = None,
+    principal: Principal = Depends(
+        require_permission(Permission("transport_ops.driver_roster_changes.reject"))
+    ),
+    service: DriverRosterChangeApplicationService = Depends(get_driver_roster_change_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverRosterChangeResponse:
+    dto = await service.reject_change(
+        principal,
+        change_id=change_id,
+        review_note=body.review_note if body else None,
+        uow=uow,
+    )
+    return _roster_change_to_response(dto)

@@ -256,11 +256,13 @@ class DriverRouteOption {
   final String id;
   final String name;
   final int stopCount;
+  final List<Stop> stops;
 
   const DriverRouteOption({
     required this.id,
     required this.name,
     this.stopCount = 0,
+    this.stops = const [],
   });
 
   factory DriverRouteOption.fromJson(Map<String, dynamic> json) {
@@ -268,6 +270,11 @@ class DriverRouteOption {
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
       stopCount: (json['stop_count'] as num?)?.toInt() ?? 0,
+      stops: [
+        for (final item in (json['stops'] as List? ?? const []))
+          if (item is Map<String, dynamic> && Stop.fromJson(item) != null)
+            Stop.fromJson(item)!,
+      ],
     );
   }
 }
@@ -277,12 +284,22 @@ class DriverStudentOption {
   final String fullName;
   final String? currentRouteName;
   final String? currentStopName;
+  final String? vehicleId;
+  final String? vehicleLabel;
+  final String? parentId;
+  final String? parentName;
+  final String? parentPhone;
 
   const DriverStudentOption({
     required this.id,
     required this.fullName,
     this.currentRouteName,
     this.currentStopName,
+    this.vehicleId,
+    this.vehicleLabel,
+    this.parentId,
+    this.parentName,
+    this.parentPhone,
   });
 
   factory DriverStudentOption.fromJson(Map<String, dynamic> json) {
@@ -291,6 +308,11 @@ class DriverStudentOption {
       fullName: json['full_name'] as String? ?? '',
       currentRouteName: json['current_route_name'] as String?,
       currentStopName: json['current_stop_name'] as String?,
+      vehicleId: json['vehicle_id'] as String?,
+      vehicleLabel: json['vehicle_label'] as String?,
+      parentId: json['parent_id'] as String?,
+      parentName: json['parent_name'] as String?,
+      parentPhone: json['parent_phone'] as String?,
     );
   }
 }
@@ -670,6 +692,170 @@ class ParentPaymentReceipt {
       paymentMethod: json['payment_method'] as String? ?? '',
       paymentDate: json['payment_date'] as String? ?? '',
       notes: json['notes'] as String?,
+    );
+  }
+}
+
+class DriverParentLookupChild {
+  final String studentId;
+  final String fullName;
+  final String status;
+  final String? vehicleId;
+  final String? vehiclePlateNo;
+  final String? vehicleLabel;
+
+  const DriverParentLookupChild({
+    required this.studentId,
+    required this.fullName,
+    required this.status,
+    this.vehicleId,
+    this.vehiclePlateNo,
+    this.vehicleLabel,
+  });
+
+  factory DriverParentLookupChild.fromJson(Map<String, dynamic> json) {
+    return DriverParentLookupChild(
+      studentId: json['student_id'] as String? ?? '',
+      fullName: json['full_name'] as String? ?? '',
+      status: json['status'] as String? ?? 'active',
+      vehicleId: json['vehicle_id'] as String?,
+      vehiclePlateNo: json['vehicle_plate_no'] as String?,
+      vehicleLabel: json['vehicle_label'] as String?,
+    );
+  }
+}
+
+class DriverParentLookupResult {
+  final bool found;
+  final String? parentId;
+  final String? fullName;
+  final String? phone;
+  final List<String> existingVehicleIds;
+  final List<String> existingVehicleLabels;
+  final List<DriverParentLookupChild> children;
+
+  const DriverParentLookupResult({
+    required this.found,
+    this.parentId,
+    this.fullName,
+    this.phone,
+    this.existingVehicleIds = const [],
+    this.existingVehicleLabels = const [],
+    this.children = const [],
+  });
+
+  factory DriverParentLookupResult.fromJson(Map<String, dynamic> json) {
+    return DriverParentLookupResult(
+      found: json['found'] as bool? ?? false,
+      parentId: json['parent_id'] as String?,
+      fullName: json['full_name'] as String?,
+      phone: json['phone'] as String?,
+      existingVehicleIds: [
+        for (final v in (json['existing_vehicle_ids'] as List? ?? const []))
+          if (v is String) v,
+      ],
+      existingVehicleLabels: [
+        for (final v in (json['existing_vehicle_labels'] as List? ?? const []))
+          if (v is String) v,
+      ],
+      children: _list(json['children'], DriverParentLookupChild.fromJson),
+    );
+  }
+}
+
+class DriverTransferCandidate {
+  final String studentId;
+  final String fullName;
+  final String status;
+  final String? currentVehicleId;
+  final String? currentVehicleLabel;
+  final String? currentRouteName;
+  final String? parentId;
+  final String? parentName;
+  final String? parentPhone;
+  final int siblingCount;
+
+  const DriverTransferCandidate({
+    required this.studentId,
+    required this.fullName,
+    required this.status,
+    this.currentVehicleId,
+    this.currentVehicleLabel,
+    this.currentRouteName,
+    this.parentId,
+    this.parentName,
+    this.parentPhone,
+    this.siblingCount = 0,
+  });
+
+  factory DriverTransferCandidate.fromJson(Map<String, dynamic> json) {
+    return DriverTransferCandidate(
+      studentId: json['student_id'] as String? ?? '',
+      fullName: json['full_name'] as String? ?? '',
+      status: json['status'] as String? ?? 'active',
+      currentVehicleId: json['current_vehicle_id'] as String?,
+      currentVehicleLabel: json['current_vehicle_label'] as String?,
+      currentRouteName: json['current_route_name'] as String?,
+      parentId: json['parent_id'] as String?,
+      parentName: json['parent_name'] as String?,
+      parentPhone: json['parent_phone'] as String?,
+      siblingCount: (json['sibling_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class DriverRosterChangeItem {
+  final String id;
+  final String actionType;
+  final String approvalStatus;
+  final String vehicleId;
+  final String? vehiclePlateNo;
+  final String? vehicleLabel;
+  final String studentId;
+  final String studentName;
+  final String? parentName;
+  final String? parentPhone;
+  final bool createdNewStudent;
+  final bool createdNewParent;
+  final String? note;
+  final String? reviewNote;
+  final DateTime? createdAt;
+
+  const DriverRosterChangeItem({
+    required this.id,
+    required this.actionType,
+    required this.approvalStatus,
+    required this.vehicleId,
+    this.vehiclePlateNo,
+    this.vehicleLabel,
+    required this.studentId,
+    required this.studentName,
+    this.parentName,
+    this.parentPhone,
+    this.createdNewStudent = false,
+    this.createdNewParent = false,
+    this.note,
+    this.reviewNote,
+    this.createdAt,
+  });
+
+  factory DriverRosterChangeItem.fromJson(Map<String, dynamic> json) {
+    return DriverRosterChangeItem(
+      id: json['id'] as String? ?? '',
+      actionType: json['action_type'] as String? ?? '',
+      approvalStatus: json['approval_status'] as String? ?? 'pending',
+      vehicleId: json['vehicle_id'] as String? ?? '',
+      vehiclePlateNo: json['vehicle_plate_no'] as String?,
+      vehicleLabel: json['vehicle_label'] as String?,
+      studentId: json['student_id'] as String? ?? '',
+      studentName: json['student_name'] as String? ?? '',
+      parentName: json['parent_name'] as String?,
+      parentPhone: json['parent_phone'] as String?,
+      createdNewStudent: json['created_new_student'] as bool? ?? false,
+      createdNewParent: json['created_new_parent'] as bool? ?? false,
+      note: json['note'] as String?,
+      reviewNote: json['review_note'] as String?,
+      createdAt: _dateTime(json['created_at']),
     );
   }
 }

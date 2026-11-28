@@ -87,6 +87,7 @@ from raad.core.pagination import (
 )
 from raad.modules.transport_ops.domain.entities import (
     Driver,
+    DriverRosterChange,
     Incident,
     IncidentNote,
     OperatingClosure,
@@ -107,6 +108,8 @@ from raad.modules.transport_ops.domain.entities import (
 )
 from raad.modules.transport_ops.domain.value_objects import (
     DriverId,
+    DriverRosterApprovalStatus,
+    DriverRosterChangeId,
     IncidentId,
     IncidentNoteId,
     OperatingClosureId,
@@ -188,6 +191,11 @@ class ParentRepository(ABC):
         (`interfaces/http/deps.parent_access_guard`, Backend Stabilization phase). Not a
         uniqueness-backing lookup (no `UX` on `user_id`) — a plain finder, mirroring
         `SqlAlchemyDriverRepository`'s identical non-unique `user_id` filter shape."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_by_phone(self, phone: str) -> Parent | None:
+        """Finds an active/existing parent in the caller's scoped organization by exact phone."""
         raise NotImplementedError
 
     @abstractmethod
@@ -813,4 +821,28 @@ class StudentAttendanceRepository(ABC):
         end: date | None = None,
         status: str | None = None,
     ) -> list[dict]:
+        raise NotImplementedError
+
+
+class DriverRosterChangeRepository(ABC):
+    @abstractmethod
+    async def get(self, change_id: DriverRosterChangeId) -> DriverRosterChange | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def add(self, change: DriverRosterChange) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_filtered(
+        self,
+        *,
+        approval_status: DriverRosterApprovalStatus | None = None,
+        driver_id: DriverId | None = None,
+        limit: int = 200,
+    ) -> list[DriverRosterChange]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def count_pending(self) -> int:
         raise NotImplementedError

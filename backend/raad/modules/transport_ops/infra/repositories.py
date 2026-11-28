@@ -110,6 +110,7 @@ from raad.modules.transport_ops.domain.entities import (
     Incident,
     IncidentNote,
     Driver,
+    DriverRosterChange,
     OperatingClosure,
     Parent,
     Route,
@@ -130,6 +131,7 @@ from raad.modules.transport_ops.domain.repositories import (
     IncidentNoteRepository,
     IncidentRepository,
     DriverRepository,
+    DriverRosterChangeRepository,
     ParentRepository,
     OperatingClosureRepository,
     RouteRepository,
@@ -152,6 +154,9 @@ from raad.modules.transport_ops.domain.value_objects import (
     IncidentId,
     IncidentNoteId,
     DriverId,
+    DriverRosterActionType,
+    DriverRosterApprovalStatus,
+    DriverRosterChangeId,
     ParentId,
     OperatingClosureId,
     RouteId,
@@ -175,7 +180,9 @@ from raad.modules.transport_ops.infra.mappers import (
     model_to_incident,
     model_to_incident_note,
     driver_to_model,
+    driver_roster_change_to_model,
     model_to_driver,
+    model_to_driver_roster_change,
     model_to_operating_closure,
     model_to_route_timetable_entry,
     model_to_staff_cover,
@@ -211,6 +218,7 @@ from raad.modules.transport_ops.infra.models import (
     IncidentModel,
     IncidentNoteModel,
     DriverModel,
+    DriverRosterChangeModel,
     ParentModel,
     RouteModel,
     StudentAssignmentModel,
@@ -363,6 +371,15 @@ class SqlAlchemyParentRepository(
         )
         result = await self._session.execute(statement)
         return self._track(result.scalar_one_or_none())
+
+    async def get_by_phone(self, phone: str) -> Parent | None:
+        statement = self._apply_scope(
+            select(ParentModel).where(
+                ParentModel.phone == phone, ParentModel.deleted_at.is_(None)
+            )
+        )
+        result = await self._session.execute(statement)
+        return self._track(result.scalars().first())
 
     def add(self, parent: Parent) -> None:
         model = parent_to_model(parent)
@@ -1762,6 +1779,75 @@ class SqlAlchemyStudentAttendanceRepository(
         return items
 
 
+class SqlAlchemyDriverRosterChangeRepository(
+    SqlAlchemyRepositoryBase[DriverRosterChangeModel], DriverRosterChangeRepository
+):
+    model = DriverRosterChangeModel
+
+    def __init__(
+        self, session: AsyncSession, *, scope: TenantRegionScope | None = None
+    ) -> None:
+        super().__init__(session, scope=scope)
+        self._tracked: dict[str, tuple[DriverRosterChange, DriverRosterChangeModel]] = {}
+
+    async def get(self, change_id: DriverRosterChangeId) -> DriverRosterChange | None:
+        row = await self.get_by_id(str(change_id))
+        return self._track(row)
+
+    def add(self, change: DriverRosterChange) -> None:
+        model = driver_roster_change_to_model(change)
+        super().add(model)
+        self._tracked[str(change.id)] = (change, model)
+
+    async def list_filtered(
+        self,
+        *,
+        approval_status: DriverRosterApprovalStatus | None = None,
+        driver_id: DriverId | None = None,
+        limit: int = 200,
+    ) -> list[DriverRosterChange]:
+        statement = select(DriverRosterChangeModel).where(
+            DriverRosterChangeModel.deleted_at.is_(None)
+        )
+        if approval_status is not None:
+            statement = statement.where(
+                DriverRosterChangeModel.approval_status == approval_status.value
+            )
+        if driver_id is not None:
+            statement = statement.where(DriverRosterChangeModel.driver_id == str(driver_id))
+        statement = self._apply_scope(statement).order_by(
+            DriverRosterChangeModel.created_at.desc(), DriverRosterChangeModel.id.desc()
+        ).limit(limit)
+        result = await self._session.execute(statement)
+        return [self._track(row) for row in result.scalars().all()]  # type: ignore[misc]
+
+    async def count_pending(self) -> int:
+        statement = self._apply_scope(
+            select(func.count())
+            .select_from(DriverRosterChangeModel)
+            .where(
+                DriverRosterChangeModel.deleted_at.is_(None),
+                DriverRosterChangeModel.approval_status
+                == DriverRosterApprovalStatus.PENDING.value,
+            )
+        )
+        result = await self._session.execute(statement)
+        return int(result.scalar_one() or 0)
+
+    def flush_tracked_changes(self) -> None:
+        for change, model in self._tracked.values():
+            driver_roster_change_to_model(change, existing=model)
+
+    def _track(
+        self, row: DriverRosterChangeModel | None
+    ) -> DriverRosterChange | None:
+        if row is None:
+            return None
+        change = model_to_driver_roster_change(row)
+        self._tracked[row.id] = (change, row)
+        return change
+
+
 class SqlAlchemyTransportOpsUnitOfWork(SqlAlchemyUnitOfWork, TransportOpsUnitOfWork):
     """Concrete `TransportOpsUnitOfWork` (Backend LLD §8.2/§6.2). Constructs `transport_ops`'s
     repositories once the session is open, and re-syncs every tracked aggregate's in-place
@@ -1797,6 +1883,7 @@ class SqlAlchemyTransportOpsUnitOfWork(SqlAlchemyUnitOfWork, TransportOpsUnitOfW
     incidents: SqlAlchemyIncidentRepository
     incident_notes: SqlAlchemyIncidentNoteRepository
     attendances: SqlAlchemyStudentAttendanceRepository
+    driver_roster_changes: SqlAlchemyDriverRosterChangeRepository
 
     async def __aenter__(self) -> "SqlAlchemyTransportOpsUnitOfWork":
         await super().__aenter__()
@@ -1827,6 +1914,9 @@ class SqlAlchemyTransportOpsUnitOfWork(SqlAlchemyUnitOfWork, TransportOpsUnitOfW
         self.incidents = SqlAlchemyIncidentRepository(self.session, scope=self.scope)
         self.incident_notes = SqlAlchemyIncidentNoteRepository(self.session, scope=self.scope)
         self.attendances = SqlAlchemyStudentAttendanceRepository(self.session, scope=self.scope)
+        self.driver_roster_changes = SqlAlchemyDriverRosterChangeRepository(
+            self.session, scope=self.scope
+        )
         return self
 
     async def commit(self) -> None:
@@ -1847,4 +1937,5 @@ class SqlAlchemyTransportOpsUnitOfWork(SqlAlchemyUnitOfWork, TransportOpsUnitOfW
         self.covers.flush_tracked_changes()
         self.incidents.flush_tracked_changes()
         self.incident_notes.flush_tracked_changes()
+        self.driver_roster_changes.flush_tracked_changes()
         await super().commit()

@@ -16,8 +16,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from raad.core.errors.exceptions import NotFoundError, RuleViolationError, ValidationError
+from raad.core.errors.exceptions import (
+    AuthorizationError,
+    NotFoundError,
+    RuleViolationError,
+    ValidationError,
+)
 from raad.core.ids.generator import UlidGenerator
+from raad.core.pagination import OffsetPageRequest
 from raad.core.tenancy.principal import Principal, Role
 from raad.core.time.clock import Clock
 from raad.modules.transport_ops.application.commands import RecordUnavailabilityCommand
@@ -34,19 +40,34 @@ from raad.modules.transport_ops.application.operations_services import (
 )
 from raad.modules.transport_ops.application.ports import (
     TransportOpsUnitOfWork,
+    UserProvisioningPort,
     VehicleSummary,
     VehicleSummaryPort,
 )
 from raad.modules.transport_ops.application.queries import StaffComplianceDTO
 from raad.modules.transport_ops.application.staff_services import DEFAULT_ALERT_LEAD_DAYS
+from raad.modules.transport_ops.application.validators import (
+    ensure_pickup_and_dropoff_stops_exist,
+    ensure_route_exists,
+)
 from raad.modules.transport_ops.domain.entities import (
     Driver,
+    DriverRosterChange,
     Incident,
+    Parent,
     StaffUnavailability,
+    Student,
     StudentAssignment,
+    StudentParent,
     Trip,
 )
 from raad.modules.transport_ops.domain.value_objects import (
+    DriverRosterActionType,
+    DriverRosterChangeId,
+    Gender,
+    OrganizationId,
+    ParentId,
+    PhoneNumber,
     RouteId,
     StaffAssignmentKind,
     StaffUnavailabilityId,
@@ -191,6 +212,88 @@ class MyIncidentDTO:
     closed_at: datetime | None
 
 
+@dataclass(frozen=True)
+class DriverParentLookupChildDTO:
+    student_id: str
+    full_name: str
+    status: str
+    vehicle_id: str | None = None
+    vehicle_plate_no: str | None = None
+    vehicle_label: str | None = None
+
+
+@dataclass(frozen=True)
+class DriverParentLookupDTO:
+    found: bool
+    parent_id: str | None = None
+    full_name: str | None = None
+    phone: str | None = None
+    alternate_phone: str | None = None
+    address: str | None = None
+    emergency_contact_name: str | None = None
+    emergency_contact_phone: str | None = None
+    existing_vehicle_ids: list[str] = field(default_factory=list)
+    existing_vehicle_labels: list[str] = field(default_factory=list)
+    children: list[DriverParentLookupChildDTO] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class DriverEnrollChildInput:
+    full_name: str
+    external_ref: str | None = None
+    date_of_birth: date | None = None
+    gender: str | None = None
+    notes: str | None = None
+    relationship: str | None = None
+    is_primary: bool = False
+
+
+@dataclass(frozen=True)
+class DriverRosterChangeItemDTO:
+    id: str
+    action_type: str
+    approval_status: str
+    vehicle_id: str
+    vehicle_plate_no: str | None
+    vehicle_label: str | None
+    previous_vehicle_id: str | None
+    student_id: str
+    student_name: str
+    parent_id: str | None
+    parent_name: str | None
+    parent_phone: str | None
+    created_new_student: bool
+    created_new_parent: bool
+    note: str | None
+    review_note: str | None
+    created_at: datetime
+    reviewed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class DriverEnrollResultDTO:
+    parent_id: str
+    parent_name: str
+    created_new_parent: bool
+    vehicle_id: str
+    students: list[MyTripStudentDTO]
+    changes: list[DriverRosterChangeItemDTO]
+
+
+@dataclass(frozen=True)
+class DriverTransferCandidateDTO:
+    student_id: str
+    full_name: str
+    status: str
+    current_vehicle_id: str | None
+    current_vehicle_label: str | None
+    current_route_name: str | None
+    parent_id: str | None
+    parent_name: str | None
+    parent_phone: str | None
+    sibling_count: int = 0
+
+
 class SelfServiceApplicationService:
     def __init__(
         self,
@@ -199,11 +302,13 @@ class SelfServiceApplicationService:
         vehicles: VehicleSummaryPort,
         operations: DailyOperationsApplicationService,
         incidents: IncidentApplicationService,
+        user_provisioning: UserProvisioningPort | None = None,
     ) -> None:
         self._clock = clock
         self._vehicles = vehicles
         self._operations = operations
         self._incidents = incidents
+        self._user_provisioning = user_provisioning
 
     def _today(self) -> date:
         return self._clock.now().date()
@@ -1027,12 +1132,24 @@ class SelfServiceApplicationService:
         self, principal: Principal, *, uow: TransportOpsUnitOfWork
     ) -> list[dict[str, Any]]:
         async with uow:
+            if principal.role == Role.DRIVER:
+                await self._driver(uow, principal)
             routes = await uow.routes.list_all()
             return [
                 {
                     "id": str(r.id),
                     "name": r.name,
                     "stop_count": len(r.stops),
+                    "stops": [
+                        {
+                            "id": str(st.id),
+                            "name": st.name,
+                            "latitude": st.latitude,
+                            "longitude": st.longitude,
+                            "sequence_no": st.sequence_no,
+                        }
+                        for st in sorted(r.stops, key=lambda s: s.sequence_no)
+                    ],
                 }
                 for r in sorted(routes, key=lambda x: x.name)
             ]
@@ -1046,25 +1163,21 @@ class SelfServiceApplicationService:
     ) -> list[dict[str, Any]]:
         async with uow:
             target_vehicle_ids: set[str] = set()
-            if vehicle_id:
+            org_id: str | None = principal.organization_id
+            if principal.role == Role.DRIVER:
+                driver = await self._driver(uow, principal)
+                org_id = str(driver.organization_id)
+                allowed_ids = await self._driver_vehicle_ids(uow, driver)
+                if vehicle_id:
+                    if vehicle_id not in allowed_ids:
+                        raise AuthorizationError(
+                            "Driver may only view students on buses they are assigned to."
+                        )
+                    target_vehicle_ids.add(vehicle_id)
+                else:
+                    target_vehicle_ids.update(allowed_ids)
+            elif vehicle_id:
                 target_vehicle_ids.add(vehicle_id)
-            elif principal.role == Role.DRIVER:
-                driver = await uow.drivers.get_by_user_id(UserId(principal.user_id))
-                if driver is not None:
-                    trips = await uow.trips.list_between(
-                        self._today() - timedelta(days=30), self._today() + timedelta(days=30)
-                    )
-                    target_vehicle_ids.update(
-                        str(t.vehicle_id) for t in trips if t.driver_id == driver.id and t.vehicle_id
-                    )
-                    staff_assignments = await uow.staff_assignments.list_between(
-                        self._today() - timedelta(days=30), self._today() + timedelta(days=30)
-                    )
-                    target_vehicle_ids.update(
-                        str(a.vehicle_id)
-                        for a in staff_assignments
-                        if str(a.staff_id) == str(driver.staff_id) and a.vehicle_id
-                    )
 
             if target_vehicle_ids:
                 assignments = await uow.student_assignments.list_active_for_vehicles(
@@ -1079,10 +1192,36 @@ class SelfServiceApplicationService:
                 assignments = []
 
             routes = {str(r.id): r for r in await uow.routes.list_all()}
+            student_ids = [str(a.student_id) for a in assignments]
             students = {
                 str(s.id): s
-                for s in await uow.students.list_by_ids([str(a.student_id) for a in assignments])
+                for s in await uow.students.list_by_ids(student_ids)
             }
+            parent_links = (
+                await uow.student_parents.list_by_students([StudentId(sid) for sid in students])
+                if students
+                else []
+            )
+            parent_ids = list({str(l.parent_id) for l in parent_links})
+            parents = (
+                {str(p.id): p for p in await uow.parents.list_by_ids(parent_ids)}
+                if parent_ids
+                else {}
+            )
+            primary_parent_by_student: dict[str, Parent] = {}
+            for link in parent_links:
+                sid = str(link.student_id)
+                par = parents.get(str(link.parent_id))
+                if par is None:
+                    continue
+                if sid not in primary_parent_by_student or link.is_primary:
+                    primary_parent_by_student[sid] = par
+
+            v_summaries: dict[str, VehicleSummary] = {}
+            vids = list({str(a.vehicle_id) for a in assignments if a.vehicle_id})
+            if vids and org_id:
+                v_summaries = await self._vehicles.summaries(vids, organization_id=org_id)
+
             seen_students: set[str] = set()
             result = []
             for a in assignments:
@@ -1104,14 +1243,823 @@ class SelfServiceApplicationService:
                                 if st.id == a.pickup_stop_id:
                                     stop_name = st.name
                                     break
+                vid = str(a.vehicle_id) if a.vehicle_id else None
+                veh = v_summaries.get(vid) if vid else None
+                par = primary_parent_by_student.get(sid)
                 result.append({
                     "id": str(s.id),
                     "full_name": s.full_name,
                     "current_route_name": route_name,
                     "current_stop_name": stop_name,
+                    "vehicle_id": vid,
+                    "vehicle_label": (
+                        f"{veh.label} ({veh.plate_no})"
+                        if veh and veh.label
+                        else (veh.plate_no if veh else None)
+                    ),
+                    "parent_id": str(par.id) if par else None,
+                    "parent_name": par.full_name if par else None,
+                    "parent_phone": str(par.phone) if par and par.phone else None,
                 })
             result.sort(key=lambda x: x["full_name"])
             return result
+
+    # ---- driver bus student management (Web & Mobile) -------------------------------------
+
+    async def _driver_vehicle_ids(
+        self, uow: TransportOpsUnitOfWork, driver: Driver
+    ) -> set[str]:
+        today = self._today()
+        vehicle_ids: set[str] = set()
+        staff_assignments = (
+            await uow.staff_assignments.list_for(staff_id=driver.staff_id)
+            if driver.staff_id
+            else []
+        )
+        for sa in staff_assignments:
+            if sa.vehicle_id and sa.starts_on <= today and (sa.ends_on is None or sa.ends_on >= today):
+                vehicle_ids.add(str(sa.vehicle_id))
+        trips = await uow.trips.list_between(today - timedelta(days=30), today + timedelta(days=30))
+        for t in trips:
+            if t.driver_id == driver.id and t.vehicle_id:
+                vehicle_ids.add(str(t.vehicle_id))
+        return vehicle_ids
+
+    async def _select_target_vehicle_id(
+        self,
+        uow: TransportOpsUnitOfWork,
+        driver: Driver,
+        requested_vehicle_id: str | None,
+    ) -> VehicleId:
+        allowed = await self._driver_vehicle_ids(uow, driver)
+        if not allowed:
+            raise ValidationError(
+                "Driver has no assigned bus. Ask an Organization Admin to assign a bus first.",
+                details={"field": "vehicle_id"},
+            )
+        if requested_vehicle_id:
+            if requested_vehicle_id not in allowed:
+                raise AuthorizationError(
+                    "Driver may only manage students on buses they are assigned to."
+                )
+            return VehicleId(requested_vehicle_id)
+        if len(allowed) == 1:
+            return VehicleId(next(iter(allowed)))
+        raise ValidationError(
+            "Select which assigned bus this action applies to.",
+            details={"field": "vehicle_id"},
+        )
+
+    async def driver_my_vehicles(
+        self, principal: Principal, *, uow: TransportOpsUnitOfWork
+    ) -> list[VehicleSummary]:
+        async with uow:
+            driver = await self._driver(uow, principal)
+            allowed = sorted(await self._driver_vehicle_ids(uow, driver))
+            org_id = str(driver.organization_id)
+        if not allowed:
+            return []
+        summaries = await self._vehicles.summaries(allowed, organization_id=org_id)
+        return [summaries[vid] for vid in allowed if vid in summaries]
+
+    async def driver_lookup_parent_by_phone(
+        self, principal: Principal, *, phone: str, uow: TransportOpsUnitOfWork
+    ) -> DriverParentLookupDTO:
+        normalized = str(PhoneNumber(phone.strip()))
+        async with uow:
+            await self._driver(uow, principal)
+            parent = await uow.parents.get_by_phone(normalized)
+            if parent is None:
+                return DriverParentLookupDTO(found=False)
+            links = await uow.student_parents.list_by_parent(parent.id)
+            student_ids = [str(l.student_id) for l in links]
+            students = {
+                str(s.id): s
+                for s in await uow.students.list_by_ids(student_ids)
+            }
+            active_by_student: dict[str, StudentAssignment] = {}
+            vids: set[str] = set()
+            for sid in students:
+                asg = await uow.student_assignments.active_assignment_for_student(StudentId(sid))
+                if asg is not None:
+                    active_by_student[sid] = asg
+                    if asg.vehicle_id is not None:
+                        vids.add(str(asg.vehicle_id))
+            org_id = str(parent.organization_id)
+
+        vehicles = (
+            await self._vehicles.summaries(sorted(vids), organization_id=org_id)
+            if vids
+            else {}
+        )
+        children: list[DriverParentLookupChildDTO] = []
+        veh_labels: list[str] = []
+        seen_vids: set[str] = set()
+        for sid, stu in sorted(students.items(), key=lambda kv: kv[1].full_name):
+            asg = active_by_student.get(sid)
+            vid = str(asg.vehicle_id) if asg and asg.vehicle_id else None
+            veh = vehicles.get(vid) if vid else None
+            if vid and vid not in seen_vids:
+                seen_vids.add(vid)
+                if veh:
+                    veh_labels.append(
+                        f"{veh.label} ({veh.plate_no})" if veh.label else veh.plate_no
+                    )
+            children.append(
+                DriverParentLookupChildDTO(
+                    student_id=sid,
+                    full_name=stu.full_name,
+                    status=stu.status.value,
+                    vehicle_id=vid,
+                    vehicle_plate_no=veh.plate_no if veh else None,
+                    vehicle_label=veh.label if veh else None,
+                )
+            )
+        return DriverParentLookupDTO(
+            found=True,
+            parent_id=str(parent.id),
+            full_name=parent.full_name,
+            phone=str(parent.phone) if parent.phone else None,
+            alternate_phone=str(parent.alternate_phone) if parent.alternate_phone else None,
+            address=parent.address,
+            emergency_contact_name=parent.emergency_contact_name,
+            emergency_contact_phone=(
+                str(parent.emergency_contact_phone) if parent.emergency_contact_phone else None
+            ),
+            existing_vehicle_ids=sorted(seen_vids),
+            existing_vehicle_labels=veh_labels,
+            children=children,
+        )
+
+    async def driver_enroll_students(
+        self,
+        principal: Principal,
+        *,
+        vehicle_id: str | None,
+        route_id: str | None,
+        pickup_stop_id: str | None,
+        dropoff_stop_id: str | None,
+        existing_parent_id: str | None,
+        parent_full_name: str | None,
+        parent_email: str | None,
+        parent_phone: str | None,
+        parent_alternate_phone: str | None,
+        parent_address: str | None,
+        parent_emergency_contact_name: str | None,
+        parent_emergency_contact_phone: str | None,
+        parent_notes: str | None,
+        children: list[DriverEnrollChildInput],
+        note: str | None,
+        uow: TransportOpsUnitOfWork,
+    ) -> DriverEnrollResultDTO:
+        if not children:
+            raise ValidationError(
+                "At least one student is required.", details={"field": "children"}
+            )
+        if route_id and ((pickup_stop_id is None) != (dropoff_stop_id is None)):
+            raise ValidationError(
+                "Provide both pickup_stop_id and dropoff_stop_id, or omit both.",
+                details={"fields": ["pickup_stop_id", "dropoff_stop_id"]},
+            )
+
+        id_gen = UlidGenerator()
+        clean_phone = str(PhoneNumber(parent_phone.strip())) if parent_phone and parent_phone.strip() else None
+        clean_email = parent_email.strip() if parent_email and parent_email.strip() else None
+
+        # Pre-check driver + existing parent before provisioning IAM user so we don't orphan a user.
+        created_new_parent = False
+        provisioned_user_id: str | None = None
+        async with uow:
+            driver = await self._driver(uow, principal)
+            target_vehicle_id = await self._select_target_vehicle_id(uow, driver, vehicle_id)
+            parent: Parent | None = None
+            if existing_parent_id:
+                parent = await uow.parents.get(ParentId(existing_parent_id))
+                if parent is None:
+                    raise NotFoundError(f"Parent {existing_parent_id} not found.")
+            elif clean_phone:
+                parent = await uow.parents.get_by_phone(clean_phone)
+
+            if parent is None:
+                if not parent_full_name or not parent_full_name.strip():
+                    raise ValidationError(
+                        "Parent full name is required when registering a new parent.",
+                        details={"field": "parent_full_name"},
+                    )
+                if not clean_phone and not clean_email:
+                    raise ValidationError(
+                        "Parent phone or email is required to create the parent profile.",
+                        details={"field": "parent_phone"},
+                    )
+                if self._user_provisioning is None:
+                    raise RuntimeError("UserProvisioningPort is not configured on SelfServiceApplicationService.")
+                driver_org_id = str(driver.organization_id)
+            else:
+                driver_org_id = str(driver.organization_id)
+
+        if parent is None:
+            provisioned_user_id, _ = await self._user_provisioning.create_user_with_temporary_password(  # type: ignore[union-attr]
+                organization_id=driver_org_id,
+                role=Role.PARENT,
+                email=clean_email,
+                phone=clean_phone,
+                full_name=parent_full_name.strip(),  # type: ignore[union-attr]
+                actor=principal,
+            )
+            created_new_parent = True
+
+        async with uow:
+            driver = await self._driver(uow, principal)
+            target_vehicle_id = await self._select_target_vehicle_id(uow, driver, vehicle_id)
+            route = await ensure_route_exists(uow, RouteId(route_id)) if route_id else None
+            if route is not None and pickup_stop_id and dropoff_stop_id:
+                ensure_pickup_and_dropoff_stops_exist(
+                    route, StopId(pickup_stop_id), StopId(dropoff_stop_id)
+                )
+
+            events = []
+            if created_new_parent:
+                assert provisioned_user_id is not None
+                parent = Parent.register(
+                    id=ParentId(id_gen.new_id()),
+                    organization_id=driver.organization_id,
+                    user_id=UserId(provisioned_user_id),
+                    full_name=parent_full_name.strip(),  # type: ignore[union-attr]
+                    phone=PhoneNumber(clean_phone) if clean_phone else None,
+                    alternate_phone=(
+                        PhoneNumber(parent_alternate_phone.strip())
+                        if parent_alternate_phone and parent_alternate_phone.strip()
+                        else None
+                    ),
+                    address=parent_address,
+                    emergency_contact_name=parent_emergency_contact_name,
+                    emergency_contact_phone=(
+                        PhoneNumber(parent_emergency_contact_phone.strip())
+                        if parent_emergency_contact_phone and parent_emergency_contact_phone.strip()
+                        else None
+                    ),
+                    notes=parent_notes,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.parents.add(parent)
+                events += parent.pull_domain_events()
+            else:
+                if existing_parent_id:
+                    parent = await uow.parents.get(ParentId(existing_parent_id))
+                elif clean_phone:
+                    parent = await uow.parents.get_by_phone(clean_phone)
+                if parent is None:
+                    raise NotFoundError("Parent not found.")
+                # Hal Qoys = Hal Bas: move any existing children of this parent on another bus.
+                existing_links = await uow.student_parents.list_by_parent(parent.id)
+                for link in existing_links:
+                    sib_asg = await uow.student_assignments.active_assignment_for_student(
+                        link.student_id
+                    )
+                    if sib_asg is None or sib_asg.vehicle_id == target_vehicle_id:
+                        continue
+                    prev_vid = sib_asg.vehicle_id
+                    sib_asg.transfer(clock=self._clock, actor_id=principal.user_id)
+                    events += sib_asg.pull_domain_events()
+                    moved_asg = StudentAssignment.assign(
+                        id=StudentAssignmentId(id_gen.new_id()),
+                        organization_id=driver.organization_id,
+                        student_id=link.student_id,
+                        student_organization_id=driver.organization_id,
+                        route_id=route.id if route else sib_asg.route_id,
+                        route_organization_id=route.organization_id if route else driver.organization_id,
+                        pickup_stop_id=StopId(pickup_stop_id) if pickup_stop_id else sib_asg.pickup_stop_id,
+                        dropoff_stop_id=StopId(dropoff_stop_id) if dropoff_stop_id else sib_asg.dropoff_stop_id,
+                        vehicle_id=target_vehicle_id,
+                        clock=self._clock,
+                        actor_id=principal.user_id,
+                    )
+                    uow.student_assignments.add(moved_asg)
+                    events += moved_asg.pull_domain_events()
+                    sib_change = DriverRosterChange.record(
+                        id=DriverRosterChangeId(id_gen.new_id()),
+                        organization_id=driver.organization_id,
+                        driver_id=driver.id,
+                        vehicle_id=target_vehicle_id,
+                        previous_vehicle_id=prev_vid,
+                        action_type=DriverRosterActionType.TRANSFER_TO_BUS,
+                        student_id=link.student_id,
+                        parent_id=parent.id,
+                        student_assignment_id=moved_asg.id,
+                        previous_assignment_id=sib_asg.id,
+                        route_id=moved_asg.route_id,
+                        pickup_stop_id=moved_asg.pickup_stop_id,
+                        dropoff_stop_id=moved_asg.dropoff_stop_id,
+                        created_new_student=False,
+                        created_new_parent=False,
+                        note=note or "Walaal la wareejiyay (Hal Qoys = Hal Bas)",
+                        clock=self._clock,
+                        actor_id=principal.user_id,
+                    )
+                    uow.driver_roster_changes.add(sib_change)
+                    events += sib_change.pull_domain_events()
+
+            enrolled_students: list[MyTripStudentDTO] = []
+            recorded_changes: list[DriverRosterChange] = []
+            student_names: dict[str, str] = {}
+            for child in children:
+                student = Student.enroll(
+                    id=StudentId(id_gen.new_id()),
+                    organization_id=driver.organization_id,
+                    full_name=child.full_name.strip(),
+                    external_ref=child.external_ref,
+                    date_of_birth=child.date_of_birth,
+                    gender=Gender(child.gender) if child.gender else None,
+                    notes=child.notes,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.students.add(student)
+                events += student.pull_domain_events()
+                student_names[str(student.id)] = student.full_name
+
+                link = StudentParent.link(
+                    student_id=student.id,
+                    student_organization_id=student.organization_id,
+                    parent_id=parent.id,
+                    parent_organization_id=parent.organization_id,
+                    relationship=child.relationship,
+                    is_primary=child.is_primary,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.student_parents.add(link)
+                events += link.pull_domain_events()
+
+                assignment = StudentAssignment.assign(
+                    id=StudentAssignmentId(id_gen.new_id()),
+                    organization_id=driver.organization_id,
+                    student_id=student.id,
+                    student_organization_id=student.organization_id,
+                    route_id=route.id if route else None,
+                    route_organization_id=route.organization_id if route else None,
+                    pickup_stop_id=StopId(pickup_stop_id) if pickup_stop_id else None,
+                    dropoff_stop_id=StopId(dropoff_stop_id) if dropoff_stop_id else None,
+                    vehicle_id=target_vehicle_id,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.student_assignments.add(assignment)
+                events += assignment.pull_domain_events()
+
+                change = DriverRosterChange.record(
+                    id=DriverRosterChangeId(id_gen.new_id()),
+                    organization_id=driver.organization_id,
+                    driver_id=driver.id,
+                    vehicle_id=target_vehicle_id,
+                    action_type=(
+                        DriverRosterActionType.ENROLL_WITH_NEW_PARENT
+                        if created_new_parent
+                        else DriverRosterActionType.ENROLL_UNDER_EXISTING_PARENT
+                    ),
+                    student_id=student.id,
+                    parent_id=parent.id,
+                    student_assignment_id=assignment.id,
+                    route_id=route.id if route else None,
+                    pickup_stop_id=StopId(pickup_stop_id) if pickup_stop_id else None,
+                    dropoff_stop_id=StopId(dropoff_stop_id) if dropoff_stop_id else None,
+                    created_new_student=True,
+                    created_new_parent=created_new_parent,
+                    note=note,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.driver_roster_changes.add(change)
+                events += change.pull_domain_events()
+                recorded_changes.append(change)
+                enrolled_students.append(MyTripStudentDTO(str(student.id), student.full_name))
+
+            uow.record_events(events)
+            await uow.commit()
+
+        summaries = await self._vehicles.summaries(
+            [str(target_vehicle_id)], organization_id=str(parent.organization_id)
+        )
+        veh = summaries.get(str(target_vehicle_id))
+        return DriverEnrollResultDTO(
+            parent_id=str(parent.id),
+            parent_name=parent.full_name,
+            created_new_parent=created_new_parent,
+            vehicle_id=str(target_vehicle_id),
+            students=enrolled_students,
+            changes=[
+                DriverRosterChangeItemDTO(
+                    id=str(c.id),
+                    action_type=c.action_type.value,
+                    approval_status=c.approval_status.value,
+                    vehicle_id=str(c.vehicle_id),
+                    vehicle_plate_no=veh.plate_no if veh else None,
+                    vehicle_label=veh.label if veh else None,
+                    previous_vehicle_id=None,
+                    student_id=str(c.student_id),
+                    student_name=student_names.get(str(c.student_id), str(c.student_id)),
+                    parent_id=str(parent.id),
+                    parent_name=parent.full_name,
+                    parent_phone=str(parent.phone) if parent.phone else None,
+                    created_new_student=c.created_new_student,
+                    created_new_parent=c.created_new_parent,
+                    note=c.note,
+                    review_note=c.review_note,
+                    created_at=c.created_at,
+                    reviewed_at=c.reviewed_at,
+                )
+                for c in recorded_changes
+            ],
+        )
+
+    async def driver_search_transfer_candidates(
+        self,
+        principal: Principal,
+        *,
+        search: str,
+        target_vehicle_id: str | None = None,
+        uow: TransportOpsUnitOfWork,
+    ) -> list[DriverTransferCandidateDTO]:
+        q = search.strip()
+        if len(q) < 2:
+            return []
+        async with uow:
+            driver = await self._driver(uow, principal)
+            allowed_vids = await self._driver_vehicle_ids(uow, driver)
+            exclude_vids = {target_vehicle_id} if target_vehicle_id and target_vehicle_id in allowed_vids else allowed_vids
+            page = await uow.students.list_page(
+                OffsetPageRequest(page=1, page_size=25),
+                sort=[],
+                filters=[],
+                search=q,
+            )
+            students = [s for s in page.data if s.status.value == "active"]
+            if not students:
+                return []
+            student_ids = [s.id for s in students]
+            links = await uow.student_parents.list_by_students(student_ids)
+            parent_ids = list({l.parent_id for l in links})
+            parents = (
+                {str(p.id): p for p in await uow.parents.list_by_ids([str(pid) for pid in parent_ids])}
+                if parent_ids
+                else {}
+            )
+            all_family_links = (
+                await uow.student_parents.list_by_parents(parent_ids)
+                if parent_ids
+                else []
+            )
+            sibling_counts: dict[str, set[str]] = {}
+            for fl in all_family_links:
+                sibling_counts.setdefault(str(fl.parent_id), set()).add(str(fl.student_id))
+
+            primary_parent_by_student: dict[str, Parent] = {}
+            for l in links:
+                sid = str(l.student_id)
+                par = parents.get(str(l.parent_id))
+                if par and (sid not in primary_parent_by_student or l.is_primary):
+                    primary_parent_by_student[sid] = par
+
+            routes = {str(r.id): r.name for r in await uow.routes.list_all()}
+            active_by_student: dict[str, StudentAssignment] = {}
+            vids: set[str] = set()
+            for s in students:
+                asg = await uow.student_assignments.active_assignment_for_student(s.id)
+                if asg is not None:
+                    active_by_student[str(s.id)] = asg
+                    if asg.vehicle_id:
+                        vids.add(str(asg.vehicle_id))
+            org_id = str(driver.organization_id)
+
+        vehicles = (
+            await self._vehicles.summaries(sorted(vids), organization_id=org_id)
+            if vids
+            else {}
+        )
+        out: list[DriverTransferCandidateDTO] = []
+        for s in students:
+            sid = str(s.id)
+            asg = active_by_student.get(sid)
+            cur_vid = str(asg.vehicle_id) if asg and asg.vehicle_id else None
+            if cur_vid and cur_vid in exclude_vids:
+                continue
+            veh = vehicles.get(cur_vid) if cur_vid else None
+            par = primary_parent_by_student.get(sid)
+            sib_count = 0
+            if par is not None:
+                sib_count = max(0, len(sibling_counts.get(str(par.id), set())) - 1)
+            out.append(
+                DriverTransferCandidateDTO(
+                    student_id=sid,
+                    full_name=s.full_name,
+                    status=s.status.value,
+                    current_vehicle_id=cur_vid,
+                    current_vehicle_label=(
+                        f"{veh.label} ({veh.plate_no})"
+                        if veh and veh.label
+                        else (veh.plate_no if veh else None)
+                    ),
+                    current_route_name=routes.get(str(asg.route_id)) if asg and asg.route_id else None,
+                    parent_id=str(par.id) if par else None,
+                    parent_name=par.full_name if par else None,
+                    parent_phone=str(par.phone) if par and par.phone else None,
+                    sibling_count=sib_count,
+                )
+            )
+        return out
+
+    async def driver_transfer_student(
+        self,
+        principal: Principal,
+        *,
+        student_id: str,
+        vehicle_id: str | None = None,
+        route_id: str | None = None,
+        pickup_stop_id: str | None = None,
+        dropoff_stop_id: str | None = None,
+        note: str | None = None,
+        uow: TransportOpsUnitOfWork,
+    ) -> list[DriverRosterChangeItemDTO]:
+        if route_id and ((pickup_stop_id is None) != (dropoff_stop_id is None)):
+            raise ValidationError(
+                "Provide both pickup_stop_id and dropoff_stop_id, or omit both.",
+                details={"fields": ["pickup_stop_id", "dropoff_stop_id"]},
+            )
+        id_gen = UlidGenerator()
+        async with uow:
+            driver = await self._driver(uow, principal)
+            target_vehicle_id = await self._select_target_vehicle_id(uow, driver, vehicle_id)
+            primary_student = await uow.students.get(StudentId(student_id))
+            if primary_student is None:
+                raise NotFoundError(f"Student {student_id} not found.")
+            route = await ensure_route_exists(uow, RouteId(route_id)) if route_id else None
+            if route is not None and pickup_stop_id and dropoff_stop_id:
+                ensure_pickup_and_dropoff_stops_exist(
+                    route, StopId(pickup_stop_id), StopId(dropoff_stop_id)
+                )
+
+            links = await uow.student_parents.list_by_student(primary_student.id)
+            parent_ids = [l.parent_id for l in links]
+            family_links = (
+                await uow.student_parents.list_by_parents(parent_ids)
+                if parent_ids
+                else []
+            )
+            target_student_ids: list[StudentId] = [primary_student.id]
+            seen_sids = {str(primary_student.id)}
+            for fl in family_links:
+                if str(fl.student_id) not in seen_sids:
+                    seen_sids.add(str(fl.student_id))
+                    target_student_ids.append(fl.student_id)
+
+            students_map = {
+                str(s.id): s
+                for s in await uow.students.list_by_ids([str(sid) for sid in target_student_ids])
+            }
+            parents_map = (
+                {str(p.id): p for p in await uow.parents.list_by_ids([str(pid) for pid in parent_ids])}
+                if parent_ids
+                else {}
+            )
+            primary_parent = parents_map.get(str(parent_ids[0])) if parent_ids else None
+
+            events = []
+            changes: list[DriverRosterChange] = []
+            for sid in target_student_ids:
+                stu = students_map.get(str(sid))
+                if stu is None:
+                    continue
+                existing = await uow.student_assignments.active_assignment_for_student(sid)
+                if existing is not None and existing.vehicle_id == target_vehicle_id and route is None:
+                    continue
+                prev_vid = existing.vehicle_id if existing else None
+                prev_asg_id = existing.id if existing else None
+                next_route_id = route.id if route else (existing.route_id if existing else None)
+                next_pickup = (
+                    StopId(pickup_stop_id)
+                    if pickup_stop_id
+                    else (existing.pickup_stop_id if existing else None)
+                )
+                next_dropoff = (
+                    StopId(dropoff_stop_id)
+                    if dropoff_stop_id
+                    else (existing.dropoff_stop_id if existing else None)
+                )
+                if existing is not None:
+                    existing.transfer(clock=self._clock, actor_id=principal.user_id)
+                    events += existing.pull_domain_events()
+
+                new_asg = StudentAssignment.assign(
+                    id=StudentAssignmentId(id_gen.new_id()),
+                    organization_id=driver.organization_id,
+                    student_id=sid,
+                    student_organization_id=stu.organization_id,
+                    route_id=next_route_id,
+                    route_organization_id=driver.organization_id if next_route_id else None,
+                    pickup_stop_id=next_pickup,
+                    dropoff_stop_id=next_dropoff,
+                    vehicle_id=target_vehicle_id,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.student_assignments.add(new_asg)
+                events += new_asg.pull_domain_events()
+
+                change = DriverRosterChange.record(
+                    id=DriverRosterChangeId(id_gen.new_id()),
+                    organization_id=driver.organization_id,
+                    driver_id=driver.id,
+                    vehicle_id=target_vehicle_id,
+                    previous_vehicle_id=prev_vid,
+                    action_type=DriverRosterActionType.TRANSFER_TO_BUS,
+                    student_id=sid,
+                    parent_id=primary_parent.id if primary_parent else None,
+                    student_assignment_id=new_asg.id,
+                    previous_assignment_id=prev_asg_id,
+                    route_id=next_route_id,
+                    pickup_stop_id=next_pickup,
+                    dropoff_stop_id=next_dropoff,
+                    created_new_student=False,
+                    created_new_parent=False,
+                    note=note,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.driver_roster_changes.add(change)
+                events += change.pull_domain_events()
+                changes.append(change)
+
+            if not changes:
+                raise ValidationError("Student is already assigned to this bus.")
+
+            uow.record_events(events)
+            await uow.commit()
+            org_id = str(driver.organization_id)
+
+        summaries = await self._vehicles.summaries([str(target_vehicle_id)], organization_id=org_id)
+        veh = summaries.get(str(target_vehicle_id))
+        return [
+            DriverRosterChangeItemDTO(
+                id=str(c.id),
+                action_type=c.action_type.value,
+                approval_status=c.approval_status.value,
+                vehicle_id=str(c.vehicle_id),
+                vehicle_plate_no=veh.plate_no if veh else None,
+                vehicle_label=veh.label if veh else None,
+                previous_vehicle_id=str(c.previous_vehicle_id) if c.previous_vehicle_id else None,
+                student_id=str(c.student_id),
+                student_name=students_map[str(c.student_id)].full_name,
+                parent_id=str(primary_parent.id) if primary_parent else None,
+                parent_name=primary_parent.full_name if primary_parent else None,
+                parent_phone=str(primary_parent.phone) if primary_parent and primary_parent.phone else None,
+                created_new_student=False,
+                created_new_parent=False,
+                note=c.note,
+                review_note=c.review_note,
+                created_at=c.created_at,
+                reviewed_at=c.reviewed_at,
+            )
+            for c in changes
+        ]
+
+    async def driver_remove_student(
+        self,
+        principal: Principal,
+        *,
+        student_id: str,
+        note: str | None = None,
+        uow: TransportOpsUnitOfWork,
+    ) -> DriverRosterChangeItemDTO:
+        id_gen = UlidGenerator()
+        async with uow:
+            driver = await self._driver(uow, principal)
+            allowed_vids = await self._driver_vehicle_ids(uow, driver)
+            student = await uow.students.get(StudentId(student_id))
+            if student is None:
+                raise NotFoundError(f"Student {student_id} not found.")
+            existing = await uow.student_assignments.active_assignment_for_student(student.id)
+            if existing is None or existing.vehicle_id is None:
+                raise NotFoundError("Student is not actively assigned to any bus.")
+            if str(existing.vehicle_id) not in allowed_vids:
+                raise AuthorizationError(
+                    "Driver may only remove students assigned to their own bus."
+                )
+
+            links = await uow.student_parents.list_by_student(student.id)
+            primary_parent: Parent | None = None
+            if links:
+                primary_link = next((l for l in links if l.is_primary), links[0])
+                primary_parent = await uow.parents.get(primary_link.parent_id)
+
+            prev_vid = existing.vehicle_id
+            existing.remove(clock=self._clock, actor_id=principal.user_id)
+            change = DriverRosterChange.record(
+                id=DriverRosterChangeId(id_gen.new_id()),
+                organization_id=driver.organization_id,
+                driver_id=driver.id,
+                vehicle_id=prev_vid,
+                previous_vehicle_id=prev_vid,
+                action_type=DriverRosterActionType.REMOVE_FROM_BUS,
+                student_id=student.id,
+                parent_id=primary_parent.id if primary_parent else None,
+                student_assignment_id=None,
+                previous_assignment_id=existing.id,
+                route_id=existing.route_id,
+                pickup_stop_id=existing.pickup_stop_id,
+                dropoff_stop_id=existing.dropoff_stop_id,
+                created_new_student=False,
+                created_new_parent=False,
+                note=note,
+                clock=self._clock,
+                actor_id=principal.user_id,
+            )
+            uow.driver_roster_changes.add(change)
+            uow.record_events(
+                list(existing.pull_domain_events()) + list(change.pull_domain_events())
+            )
+            await uow.commit()
+            org_id = str(driver.organization_id)
+
+        summaries = await self._vehicles.summaries([str(prev_vid)], organization_id=org_id)
+        veh = summaries.get(str(prev_vid))
+        return DriverRosterChangeItemDTO(
+            id=str(change.id),
+            action_type=change.action_type.value,
+            approval_status=change.approval_status.value,
+            vehicle_id=str(change.vehicle_id),
+            vehicle_plate_no=veh.plate_no if veh else None,
+            vehicle_label=veh.label if veh else None,
+            previous_vehicle_id=str(prev_vid),
+            student_id=str(student.id),
+            student_name=student.full_name,
+            parent_id=str(primary_parent.id) if primary_parent else None,
+            parent_name=primary_parent.full_name if primary_parent else None,
+            parent_phone=str(primary_parent.phone) if primary_parent and primary_parent.phone else None,
+            created_new_student=False,
+            created_new_parent=False,
+            note=change.note,
+            review_note=change.review_note,
+            created_at=change.created_at,
+            reviewed_at=change.reviewed_at,
+        )
+
+    async def driver_my_roster_changes(
+        self, principal: Principal, *, uow: TransportOpsUnitOfWork
+    ) -> list[DriverRosterChangeItemDTO]:
+        async with uow:
+            driver = await self._driver(uow, principal)
+            changes = await uow.driver_roster_changes.list_filtered(driver_id=driver.id)
+            if not changes:
+                return []
+            students = {
+                str(s.id): s
+                for s in await uow.students.list_by_ids([str(c.student_id) for c in changes])
+            }
+            pids = list({str(c.parent_id) for c in changes if c.parent_id is not None})
+            parents = (
+                {str(p.id): p for p in await uow.parents.list_by_ids(pids)}
+                if pids
+                else {}
+            )
+            vids = list({str(c.vehicle_id) for c in changes})
+            org_id = str(driver.organization_id)
+
+        vehicles = (
+            await self._vehicles.summaries(vids, organization_id=org_id)
+            if vids
+            else {}
+        )
+        out: list[DriverRosterChangeItemDTO] = []
+        for c in changes:
+            stu = students.get(str(c.student_id))
+            par = parents.get(str(c.parent_id)) if c.parent_id else None
+            veh = vehicles.get(str(c.vehicle_id))
+            out.append(
+                DriverRosterChangeItemDTO(
+                    id=str(c.id),
+                    action_type=c.action_type.value,
+                    approval_status=c.approval_status.value,
+                    vehicle_id=str(c.vehicle_id),
+                    vehicle_plate_no=veh.plate_no if veh else None,
+                    vehicle_label=veh.label if veh else None,
+                    previous_vehicle_id=(
+                        str(c.previous_vehicle_id) if c.previous_vehicle_id else None
+                    ),
+                    student_id=str(c.student_id),
+                    student_name=stu.full_name if stu else str(c.student_id),
+                    parent_id=str(c.parent_id) if c.parent_id else None,
+                    parent_name=par.full_name if par else None,
+                    parent_phone=str(par.phone) if par and par.phone else None,
+                    created_new_student=c.created_new_student,
+                    created_new_parent=c.created_new_parent,
+                    note=c.note,
+                    review_note=c.review_note,
+                    created_at=c.created_at,
+                    reviewed_at=c.reviewed_at,
+                )
+            )
+        return out
 
     # ---- helpers --------------------------------------------------------------------------
 
@@ -1199,6 +2147,12 @@ def _incident_dto(incident: Incident) -> MyIncidentDTO:
 
 
 __all__ = [
+    "DriverEnrollChildInput",
+    "DriverEnrollResultDTO",
+    "DriverParentLookupChildDTO",
+    "DriverParentLookupDTO",
+    "DriverRosterChangeItemDTO",
+    "DriverTransferCandidateDTO",
     "MAX_SELF_REPORTED_DAYS",
     "MAX_TRIP_WINDOW_DAYS",
     "MyCrewDTO",

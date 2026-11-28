@@ -189,6 +189,9 @@ from raad.core.time.clock import Clock
 from raad.modules.transport_ops.domain import events as transport_ops_events
 from raad.modules.transport_ops.domain.value_objects import (
     DriverId,
+    DriverRosterActionType,
+    DriverRosterApprovalStatus,
+    DriverRosterChangeId,
     DriverStatus,
     Gender,
     IncidentCategory,
@@ -3247,3 +3250,180 @@ class IncidentNote(_AggregateRoot):
             )
         )
         return note
+
+
+class DriverRosterChange(_AggregateRoot):
+    """Audit & review record for student roster changes initiated by a Driver on their assigned bus."""
+
+    def __init__(
+        self,
+        *,
+        id: DriverRosterChangeId,
+        organization_id: OrganizationId,
+        driver_id: DriverId,
+        vehicle_id: VehicleId,
+        previous_vehicle_id: VehicleId | None,
+        action_type: DriverRosterActionType,
+        approval_status: DriverRosterApprovalStatus,
+        student_id: StudentId,
+        parent_id: ParentId | None,
+        student_assignment_id: StudentAssignmentId | None,
+        previous_assignment_id: StudentAssignmentId | None,
+        route_id: RouteId | None,
+        pickup_stop_id: StopId | None,
+        dropoff_stop_id: StopId | None,
+        created_new_student: bool,
+        created_new_parent: bool,
+        note: str | None,
+        reviewed_by_user_id: str | None,
+        reviewed_at: datetime | None,
+        review_note: str | None,
+        created_at: datetime,
+        updated_at: datetime,
+    ) -> None:
+        super().__init__()
+        self.id = id
+        self.organization_id = organization_id
+        self.driver_id = driver_id
+        self.vehicle_id = vehicle_id
+        self.previous_vehicle_id = previous_vehicle_id
+        self.action_type = action_type
+        self.approval_status = approval_status
+        self.student_id = student_id
+        self.parent_id = parent_id
+        self.student_assignment_id = student_assignment_id
+        self.previous_assignment_id = previous_assignment_id
+        self.route_id = route_id
+        self.pickup_stop_id = pickup_stop_id
+        self.dropoff_stop_id = dropoff_stop_id
+        self.created_new_student = created_new_student
+        self.created_new_parent = created_new_parent
+        self.note = note
+        self.reviewed_by_user_id = reviewed_by_user_id
+        self.reviewed_at = reviewed_at
+        self.review_note = review_note
+        self.created_at = created_at
+        self.updated_at = updated_at
+
+    @classmethod
+    def record(
+        cls,
+        *,
+        id: DriverRosterChangeId,
+        organization_id: OrganizationId,
+        driver_id: DriverId,
+        vehicle_id: VehicleId,
+        previous_vehicle_id: VehicleId | None = None,
+        action_type: DriverRosterActionType,
+        student_id: StudentId,
+        parent_id: ParentId | None = None,
+        student_assignment_id: StudentAssignmentId | None = None,
+        previous_assignment_id: StudentAssignmentId | None = None,
+        route_id: RouteId | None = None,
+        pickup_stop_id: StopId | None = None,
+        dropoff_stop_id: StopId | None = None,
+        created_new_student: bool = False,
+        created_new_parent: bool = False,
+        note: str | None = None,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> "DriverRosterChange":
+        now = clock.now()
+        clean_note = note.strip()[:500] if note and note.strip() else None
+        change = cls(
+            id=id,
+            organization_id=organization_id,
+            driver_id=driver_id,
+            vehicle_id=vehicle_id,
+            previous_vehicle_id=previous_vehicle_id,
+            action_type=action_type,
+            approval_status=DriverRosterApprovalStatus.PENDING,
+            student_id=student_id,
+            parent_id=parent_id,
+            student_assignment_id=student_assignment_id,
+            previous_assignment_id=previous_assignment_id,
+            route_id=route_id,
+            pickup_stop_id=pickup_stop_id,
+            dropoff_stop_id=dropoff_stop_id,
+            created_new_student=created_new_student,
+            created_new_parent=created_new_parent,
+            note=clean_note,
+            reviewed_by_user_id=None,
+            reviewed_at=None,
+            review_note=None,
+            created_at=now,
+            updated_at=now,
+        )
+        change._record(
+            transport_ops_events.driver_roster_change_recorded(
+                change_id=str(id),
+                organization_id=str(organization_id),
+                driver_id=str(driver_id),
+                vehicle_id=str(vehicle_id),
+                action_type=action_type.value,
+                student_id=str(student_id),
+                parent_id=str(parent_id) if parent_id is not None else None,
+                created_new_student=created_new_student,
+                created_new_parent=created_new_parent,
+                occurred_at=now,
+                actor_id=actor_id,
+            )
+        )
+        return change
+
+    def approve(
+        self,
+        *,
+        clock: Clock,
+        actor_id: str,
+        review_note: str | None = None,
+    ) -> None:
+        if self.approval_status is DriverRosterApprovalStatus.APPROVED:
+            return
+        if self.approval_status is DriverRosterApprovalStatus.REJECTED:
+            raise RuleViolationError("A rejected driver roster change cannot be approved.")
+        now = clock.now()
+        self.approval_status = DriverRosterApprovalStatus.APPROVED
+        self.reviewed_by_user_id = actor_id
+        self.reviewed_at = now
+        self.review_note = review_note.strip()[:500] if review_note and review_note.strip() else None
+        self.updated_at = now
+        self._record(
+            transport_ops_events.driver_roster_change_approved(
+                change_id=str(self.id),
+                organization_id=str(self.organization_id),
+                student_id=str(self.student_id),
+                parent_id=str(self.parent_id) if self.parent_id is not None else None,
+                occurred_at=now,
+                actor_id=actor_id,
+            )
+        )
+
+    def reject(
+        self,
+        *,
+        clock: Clock,
+        actor_id: str,
+        review_note: str | None = None,
+    ) -> None:
+        if self.approval_status is DriverRosterApprovalStatus.REJECTED:
+            return
+        if self.approval_status is DriverRosterApprovalStatus.APPROVED:
+            raise RuleViolationError("An already approved driver roster change cannot be rejected.")
+        now = clock.now()
+        self.approval_status = DriverRosterApprovalStatus.REJECTED
+        self.reviewed_by_user_id = actor_id
+        self.reviewed_at = now
+        self.review_note = review_note.strip()[:500] if review_note and review_note.strip() else None
+        self.updated_at = now
+        self._record(
+            transport_ops_events.driver_roster_change_rejected(
+                change_id=str(self.id),
+                organization_id=str(self.organization_id),
+                student_id=str(self.student_id),
+                parent_id=str(self.parent_id) if self.parent_id is not None else None,
+                review_note=self.review_note,
+                occurred_at=now,
+                actor_id=actor_id,
+            )
+        )
