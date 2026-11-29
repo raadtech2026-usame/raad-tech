@@ -902,12 +902,14 @@ def build_container(settings: Settings) -> Container:
                 user_provisioning=container.resolve(UserProvisioningPort),
             ),
         )
+        container.bind_singleton(VehicleSummaryPort, FleetVehicleSummaryAdapter(container))
         container.bind_singleton(
             DriverApplicationService,
             DriverApplicationService(
                 clock=container.resolve(Clock),
                 id_generator=container.resolve(IdGenerator),
                 user_provisioning=container.resolve(UserProvisioningPort),
+                vehicles=container.resolve(VehicleSummaryPort),
             ),
         )
         container.bind_singleton(
@@ -961,8 +963,7 @@ def build_container(settings: Settings) -> Container:
                 vehicle_directory=container.resolve(VehicleDirectoryPort),
             ),
         )
-        # ADR-0061 — mobile self-service for parents and drivers.
-        container.bind_singleton(VehicleSummaryPort, FleetVehicleSummaryAdapter(container))
+        # ADR-0061 — mobile self-service for parents and drivers (VehicleSummaryPort bound above).
         container.bind_singleton(
             SelfServiceApplicationService,
             SelfServiceApplicationService(

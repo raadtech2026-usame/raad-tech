@@ -28,6 +28,7 @@ from raad.modules.transport_ops.application.commands import (
     UpdateDriverCommand,
 )
 from raad.modules.transport_ops.application.ports import (
+    LinkedUserSummary,
     TransportOpsUnitOfWork,
     UserProvisioningPort,
 )
@@ -213,6 +214,9 @@ class FakeUserProvisioningPort(UserProvisioningPort):
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
+        self.update_calls: list[dict] = []
+        self.users_by_id: dict[str, LinkedUserSummary] = {}
+        self.next_user_id: str | None = None
 
     async def create_user_with_temporary_password(
         self,
@@ -223,6 +227,7 @@ class FakeUserProvisioningPort(UserProvisioningPort):
         phone: str | None,
         full_name: str,
         actor: Principal,
+        initial_password: str | None = None,
     ) -> tuple[str, str]:
         self.calls.append(
             {
@@ -234,7 +239,46 @@ class FakeUserProvisioningPort(UserProvisioningPort):
                 "actor": actor,
             }
         )
-        return VALID_USER_ULID, FAKE_TEMPORARY_PASSWORD
+        uid = self.next_user_id or VALID_USER_ULID
+        self.users_by_id[uid] = LinkedUserSummary(
+            id=uid,
+            role=role,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            status="active",
+        )
+        return uid, FAKE_TEMPORARY_PASSWORD
+
+    async def update_user_profile(
+        self,
+        *,
+        user_id: str,
+        full_name: str | None = None,
+        phone: str | None = None,
+        update_phone: bool = False,
+        email: str | None = None,
+        update_email: bool = False,
+        raise_on_conflict: bool = False,
+        expected_role: Role | None = None,
+        actor: Principal | None = None,
+    ) -> None:
+        self.update_calls.append(
+            {
+                "user_id": user_id,
+                "full_name": full_name,
+                "phone": phone,
+                "update_phone": update_phone,
+                "email": email,
+                "update_email": update_email,
+                "raise_on_conflict": raise_on_conflict,
+                "expected_role": expected_role,
+                "actor": actor,
+            }
+        )
+
+    async def get_users_by_ids(self, user_ids: list[str]) -> dict[str, LinkedUserSummary]:
+        return {uid: self.users_by_id[uid] for uid in user_ids if uid in self.users_by_id}
 
 
 def make_actor(org_id: str = VALID_ORG_ULID) -> Principal:
@@ -658,6 +702,64 @@ class RepositoryInteractionTests(unittest.IsolatedAsyncioTestCase):
         stored = await uow.drivers.get(DriverId(dto.id))
         self.assertIsNotNone(stored)
         self.assertEqual(stored.license_no, "DL-123456")
+
+    async def test_update_driver_updates_staff_name_phone_and_syncs_linked_user(self) -> None:
+        service, uow, provisioning = make_service()
+        registered, _ = await service.register_driver(
+            _register_command(full_name="DOOLI", license_no="AJ-7986"), uow=uow
+        )
+        dto = await service.update_driver(
+            UpdateDriverCommand(
+                driver_id=registered.id,
+                actor=make_actor(),
+                full_name="Goobe",
+                phone="0614883371",
+                update_phone=True,
+                license_no="AJ-7987",
+            ),
+            uow=uow,
+        )
+        self.assertEqual(dto.full_name, "Goobe")
+        self.assertEqual(dto.phone, "+252614883371")
+        self.assertEqual(dto.license_no, "AJ-7987")
+        self.assertIsNone(dto.temporary_password)
+        self.assertEqual(len(provisioning.update_calls), 1)
+        self.assertEqual(provisioning.update_calls[0]["full_name"], "Goobe")
+        self.assertEqual(provisioning.update_calls[0]["phone"], "+252614883371")
+        self.assertTrue(provisioning.update_calls[0]["raise_on_conflict"])
+
+    async def test_update_driver_rebinds_non_driver_user_instead_of_mutating_admin(self) -> None:
+        service, uow, provisioning = make_service()
+        admin_user_id = VALID_USER_ULID
+        new_driver_user_id = "01J8Z3K9G6X8YV5T4N2R7QW999"
+        registered, _ = await service.register_driver(
+            _register_command(full_name="ASAD", license_no="Ak-0986"), uow=uow
+        )
+        provisioning.users_by_id[admin_user_id] = LinkedUserSummary(
+            id=admin_user_id,
+            role=Role.ORG_ADMIN,
+            full_name="ASAD",
+            email="admin@example.com",
+            phone="+252617856688",
+            status="active",
+        )
+        provisioning.next_user_id = new_driver_user_id
+
+        dto = await service.update_driver(
+            UpdateDriverCommand(
+                driver_id=registered.id,
+                actor=make_actor(),
+                full_name="ASAD Driver",
+                phone="+252617000001",
+                update_phone=True,
+            ),
+            uow=uow,
+        )
+        self.assertEqual(dto.user_id, new_driver_user_id)
+        self.assertEqual(dto.user_role, "driver")
+        self.assertEqual(dto.temporary_password, FAKE_TEMPORARY_PASSWORD)
+        self.assertEqual(provisioning.update_calls, [])
+        self.assertEqual(provisioning.users_by_id[admin_user_id].role, Role.ORG_ADMIN)
 
     async def test_uow_used_as_async_context_manager_for_every_call(self) -> None:
         service, uow, _provisioning = make_service()

@@ -120,6 +120,8 @@ export function StaffForm({ open, onClose, staff, onSaved }: StaffFormProps) {
       staff ? updateStaff(staff.id, toInput(values)) : registerStaff(toInput(values)),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ["transport-staff"] });
+      queryClient.invalidateQueries({ queryKey: ["drivers"] });
+      queryClient.invalidateQueries({ queryKey: ["users"] });
       toast.success(editing ? "Staff member updated" : "Staff member added", saved.fullName);
       onSaved?.(saved);
       onClose();

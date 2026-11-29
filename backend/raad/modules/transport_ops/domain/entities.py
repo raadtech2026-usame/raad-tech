@@ -1118,6 +1118,29 @@ class Driver(_AggregateRoot):
         )
 
 
+    def rebind_user(
+        self,
+        user_id: UserId,
+        *,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        """Links this driver profile to a dedicated driver user login."""
+        if user_id == self.user_id:
+            return
+        self.user_id = user_id
+        self.updated_at = clock.now()
+        self._record(
+            transport_ops_events.driver_details_updated(
+                driver_id=str(self.id),
+                organization_id=str(self.organization_id),
+                license_no=self.license_no,
+                occurred_at=self.updated_at,
+                actor_id=actor_id,
+            )
+        )
+
+
 class Stop:
     """Child entity of the `Route` aggregate (Database Design §6.6) — identity + fields only,
     no base class and no domain-event buffer of its own; all mutation goes through `Route`'s

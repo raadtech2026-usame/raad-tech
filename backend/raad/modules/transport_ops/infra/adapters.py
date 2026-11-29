@@ -21,7 +21,10 @@ from raad.modules.iam.application.commands import (
 )
 from raad.modules.iam.application.ports import IamUnitOfWork
 from raad.modules.iam.application.services import UserApplicationService
-from raad.modules.transport_ops.application.ports import UserProvisioningPort
+from raad.modules.transport_ops.application.ports import (
+    LinkedUserSummary,
+    UserProvisioningPort,
+)
 
 
 class IamUserProvisioningAdapter(UserProvisioningPort):
@@ -67,6 +70,10 @@ class IamUserProvisioningAdapter(UserProvisioningPort):
         full_name: str | None = None,
         phone: str | None = None,
         update_phone: bool = False,
+        email: str | None = None,
+        update_email: bool = False,
+        raise_on_conflict: bool = False,
+        expected_role: Role | None = None,
         actor: Principal | None = None,
     ) -> None:
         uow = self._uow_factory()
@@ -76,7 +83,28 @@ class IamUserProvisioningAdapter(UserProvisioningPort):
                 full_name=full_name,
                 phone=phone,
                 update_phone=update_phone,
+                email=email,
+                update_email=update_email,
+                raise_on_conflict=raise_on_conflict,
+                expected_role=expected_role,
                 actor=actor,
             ),
             uow=uow,
         )
+
+    async def get_users_by_ids(self, user_ids: list[str]) -> dict[str, LinkedUserSummary]:
+        if not user_ids:
+            return {}
+        uow = self._uow_factory()
+        dtos = await self._user_service.list_users_by_ids(user_ids, uow=uow)
+        return {
+            uid: LinkedUserSummary(
+                id=dto.id,
+                role=Role(dto.role.upper()),
+                full_name=dto.full_name,
+                email=dto.email,
+                phone=dto.phone,
+                status=dto.status,
+            )
+            for uid, dto in dtos.items()
+        }

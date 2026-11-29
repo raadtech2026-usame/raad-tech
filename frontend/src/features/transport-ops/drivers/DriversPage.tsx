@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Paperclip, Plus, Search, UserRound } from "lucide-react";
+import { Bus, Paperclip, Pencil, Plus, Search, UserRound } from "lucide-react";
 import { usePageHeader } from "../../../app/layout/PageHeaderContext";
 import { usePaginatedQuery } from "../../../shared/hooks/usePaginatedQuery";
 import { useAuthStore } from "../../../shared/stores/authStore";
@@ -18,7 +18,10 @@ import { Badge } from "../../../shared/components/Badge/Badge";
 import { Button } from "../../../shared/components/Button/Button";
 import { Input } from "../../../shared/components/Input/Input";
 import { Skeleton } from "../../../shared/components/Skeleton/Skeleton";
+import { AssignToBusForm } from "../staff/AssignToBusForm";
+import { StaffBusesSection } from "../staff/StaffSections";
 import { CreateDriverForm } from "./CreateDriverForm";
+import { EditDriverForm } from "./EditDriverForm";
 import { listStaffDocuments, downloadStaffDocumentAttachment, type StaffDocument } from "../staff/api";
 import {
   getDriver,
@@ -77,6 +80,8 @@ export function DriversPage() {
 
   const [selectedDriver, setSelectedDriver] = useState<DriverSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [assignBusOpen, setAssignBusOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
 
   const {
@@ -162,13 +167,24 @@ export function DriversPage() {
       {
         id: "fullName",
         header: "Name",
+        meta: { sortField: "full_name" } satisfies DataTableColumnMeta,
         cell: ({ row }) => row.original.fullName ?? "—",
+      },
+      {
+        id: "phone",
+        header: "Phone",
+        cell: ({ row }) => (row.original.phone ? <MonoText>{row.original.phone}</MonoText> : "—"),
       },
       {
         id: "licenseNo",
         header: "License No",
         meta: { sortField: "license_no" } satisfies DataTableColumnMeta,
         cell: ({ row }) => <MonoText>{row.original.licenseNo}</MonoText>,
+      },
+      {
+        id: "assignedVehicleLabel",
+        header: "Bus",
+        cell: ({ row }) => row.original.assignedVehicleLabel ?? "Unassigned",
       },
       {
         id: "status",
@@ -203,7 +219,7 @@ export function DriversPage() {
         <div className={styles.toolbarActions}>
           <Input
             icon={<Search size={14} />}
-            placeholder="Search by license no…"
+            placeholder="Search by name, phone, or license no…"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
             aria-label="Search drivers"
@@ -257,8 +273,12 @@ export function DriversPage() {
         icon={<UserRound size={22} />}
         iconTint="var(--color-brand-primary-tint)"
         iconColor="var(--color-brand-primary)"
-        title={selectedDriver?.fullName ?? selectedDriver?.licenseNo}
-        subtitle={selectedDriver?.fullName ? `Licence ${selectedDriver.licenseNo}` : undefined}
+        title={detail?.fullName ?? selectedDriver?.fullName ?? selectedDriver?.licenseNo}
+        subtitle={
+          detail?.fullName || selectedDriver?.fullName
+            ? `Licence ${detail?.licenseNo ?? selectedDriver?.licenseNo}`
+            : undefined
+        }
         status={
           selectedDriver && (
             <Badge variant={statusTone(selectedDriver.status)} dot>
@@ -273,6 +293,24 @@ export function DriversPage() {
               : detailQuery.isError || !detail
                 ? [{ key: "Details", value: "Could not load details." }]
                 : [
+                    { key: "Phone", value: detail.phone ? <MonoText>{detail.phone}</MonoText> : "Not recorded" },
+                    ...(detail.email ? [{ key: "Email", value: detail.email }] : []),
+                    { key: "Assigned bus", value: detail.assignedVehicleLabel ?? "Unassigned" },
+                    ...(detail.userRole
+                      ? [
+                          {
+                            key: "Login role",
+                            value:
+                              detail.userRole === "driver" ? (
+                                <Badge variant="success">Driver</Badge>
+                              ) : (
+                                <Badge variant="warning">
+                                  {detail.userRole} (use Edit driver to create a Driver login)
+                                </Badge>
+                              ),
+                          },
+                        ]
+                      : []),
                     {
                       key: "Organization",
                       value: organizationNameById.get(detail.organizationId) ?? detail.organizationId,
@@ -286,56 +324,66 @@ export function DriversPage() {
         }
         children={
           selectedDriver?.staffId ? (
-            <div style={{ marginTop: "var(--space-4)" }}>
-              <div style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--color-text-secondary)", marginBottom: "var(--space-2)" }}>
-                Attachments / Identity Documents
-              </div>
-              {driverDocsQuery.isLoading ? (
-                <Skeleton height={36} />
-              ) : driverDocsQuery.isError ? (
-                <div style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-                  Could not load identity documents.
-                </div>
-              ) : (driverDocsQuery.data ?? []).length === 0 ? (
-                <div style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-                  No identity documents attached.
-                </div>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-                  {(driverDocsQuery.data ?? []).map((doc: StaffDocument) => (
-                    <div
-                      key={doc.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "8px 12px",
-                        background: "var(--color-bg-inset)",
-                        borderRadius: "var(--radius-md)",
-                        border: "1px solid var(--color-border-default)",
-                      }}
-                    >
-                      <div style={{ display: "flex", flexDirection: "column" }}>
-                        <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" }}>
-                          {doc.typeName}
-                        </span>
-                        <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                          {doc.fileName ?? (doc.number ? `No. ${doc.number}` : "Document")}
-                        </span>
-                      </div>
-                      {doc.hasAttachment && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => downloadStaffDocumentAttachment(doc.id, doc.fileName ?? "document")}
-                        >
-                          <Paperclip size={13} /> View
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)", marginTop: "var(--space-4)" }}>
+              {detail?.organizationId && (
+                <StaffBusesSection
+                  staffId={selectedDriver.staffId}
+                  organizationId={detail.organizationId}
+                  canManage={canManage}
+                  onAssign={() => setAssignBusOpen(true)}
+                />
               )}
+              <div>
+                <div style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--color-text-secondary)", marginBottom: "var(--space-2)" }}>
+                  Attachments / Identity Documents
+                </div>
+                {driverDocsQuery.isLoading ? (
+                  <Skeleton height={36} />
+                ) : driverDocsQuery.isError ? (
+                  <div style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
+                    Could not load identity documents.
+                  </div>
+                ) : (driverDocsQuery.data ?? []).length === 0 ? (
+                  <div style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
+                    No identity documents attached.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+                    {(driverDocsQuery.data ?? []).map((doc: StaffDocument) => (
+                      <div
+                        key={doc.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          padding: "8px 12px",
+                          background: "var(--color-bg-inset)",
+                          borderRadius: "var(--radius-md)",
+                          border: "1px solid var(--color-border-default)",
+                        }}
+                      >
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" }}>
+                            {doc.typeName}
+                          </span>
+                          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                            {doc.fileName ?? (doc.number ? `No. ${doc.number}` : "Document")}
+                          </span>
+                        </div>
+                        {doc.hasAttachment && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => downloadStaffDocumentAttachment(doc.id, doc.fileName ?? "document")}
+                          >
+                            <Paperclip size={13} /> View
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ) : null
         }
@@ -343,16 +391,35 @@ export function DriversPage() {
           selectedDriver &&
           (canManage || principal?.role === "regional_manager" || principal?.role === "support_staff") && (
             <div className={styles.drawerActions}>
-              {/* ADR-0049: name, phone, buses and documents live on the staff profile. */}
-              <Button
+              {canManage && (
+                <Button
                   variant="secondary"
-                  onClick={() => {
-                    const staffPath = principal?.role === "org_admin" ? "/org/staff" : "/platform/staff";
-                    navigate(`${staffPath}?staff=${selectedDriver.staffId}`);
-                  }}
+                  leadingIcon={<Pencil size={14} />}
+                  disabled={!detail}
+                  onClick={() => setEditOpen(true)}
                 >
-                  Open staff profile
+                  Edit driver
                 </Button>
+              )}
+              {canManage && (
+                <Button
+                  variant="secondary"
+                  leadingIcon={<Bus size={14} />}
+                  disabled={!detail}
+                  onClick={() => setAssignBusOpen(true)}
+                >
+                  Assign to bus
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const staffPath = principal?.role === "org_admin" ? "/org/staff" : "/platform/staff";
+                  navigate(`${staffPath}?staff=${selectedDriver.staffId}`);
+                }}
+              >
+                Open staff profile
+              </Button>
               {canManage && ALL_STATUSES.filter((status) => status !== selectedDriver.status).map((status) => (
                 <Button
                   key={status}
@@ -370,6 +437,33 @@ export function DriversPage() {
       />
 
       <CreateDriverForm open={createOpen} onClose={() => setCreateOpen(false)} />
+      <EditDriverForm
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        driver={detail ?? null}
+        fallbackSummary={selectedDriver}
+        onUpdated={(updated) => {
+          setSelectedDriver((current) =>
+            current
+              ? {
+                  ...current,
+                  licenseNo: updated.licenseNo,
+                  fullName: updated.fullName ?? current.fullName,
+                  phone: updated.phone ?? current.phone,
+                  email: updated.email ?? current.email,
+                  userRole: updated.userRole ?? current.userRole,
+                }
+              : current,
+          );
+        }}
+      />
+      <AssignToBusForm
+        open={assignBusOpen}
+        onClose={() => setAssignBusOpen(false)}
+        staffId={selectedDriver?.staffId}
+        staffName={detail?.fullName ?? selectedDriver?.fullName ?? selectedDriver?.licenseNo}
+        organizationId={detail?.organizationId ?? principal?.organizationId ?? null}
+      />
     </div>
   );
 }

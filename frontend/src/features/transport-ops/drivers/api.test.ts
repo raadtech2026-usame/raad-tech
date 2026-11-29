@@ -10,6 +10,7 @@ import {
   listDrivers,
   listOrganizationsForPicker,
   registerDriver,
+  updateDriver,
   updateDriverStatus,
 } from "./api";
 
@@ -124,6 +125,34 @@ describe("drivers api", () => {
       body: { status: "inactive" },
     });
     expect(result.status).toBe("inactive");
+  });
+
+  it("updateDriver PATCHes full_name, phone, email, and license_no cleanly", async () => {
+    vi.mocked(apiRequest).mockResolvedValueOnce({
+      ...DRIVER_WIRE,
+      staff_id: "01ARZ3NDEKTSV4RRFFQ69G5FST",
+      full_name: "Goobe",
+      phone: "+252614883371",
+      license_no: "AJ-7987",
+    });
+
+    const result = await updateDriver("01ARZ3NDEKTSV4RRFFQ69G5FDR", {
+      fullName: "Goobe",
+      phone: "+252614883371",
+      licenseNo: "AJ-7987",
+    });
+
+    expect(apiRequest).toHaveBeenCalledWith("/drivers/01ARZ3NDEKTSV4RRFFQ69G5FDR", {
+      method: "PATCH",
+      body: {
+        full_name: "Goobe",
+        phone: "+252614883371",
+        license_no: "AJ-7987",
+      },
+    });
+    expect(result.fullName).toBe("Goobe");
+    expect(result.phone).toBe("+252614883371");
+    expect(result.licenseNo).toBe("AJ-7987");
   });
 
   it("listOrganizationsForPicker maps the page envelope to a minimal option list", async () => {

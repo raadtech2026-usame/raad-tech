@@ -352,8 +352,13 @@ class RegisterDriverCommand:
 @dataclass(frozen=True)
 class UpdateDriverCommand:
     driver_id: str
-    license_no: str
     actor: Principal
+    license_no: str | None = None
+    full_name: str | None = None
+    phone: str | None = None
+    update_phone: bool = False
+    email: str | None = None
+    update_email: bool = False
 
 
 @dataclass(frozen=True)

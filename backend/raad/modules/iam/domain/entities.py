@@ -362,20 +362,28 @@ class User(_AggregateRoot):
         full_name: str | None = None,
         phone: PhoneNumber | None = None,
         update_phone: bool = False,
+        email: Email | None = None,
+        update_email: bool = False,
         clock: Clock,
         actor_id: str | None = None,
     ) -> bool:
-        """Keeps a linked user's display name and phone aligned when staff profile edits occur."""
+        """Keeps a linked user's display name, phone, and email aligned when profile edits occur."""
         changed = False
         if full_name is not None:
             cleaned_name = full_name.strip()
             if cleaned_name and cleaned_name != self.full_name:
                 self.full_name = cleaned_name
                 changed = True
-        if update_phone and (phone is not None or self.email is not None):
-            if phone != self.phone:
-                self.phone = phone
-                changed = True
+        next_email = email if update_email else self.email
+        next_phone = phone if update_phone else self.phone
+        if next_email is None and next_phone is None:
+            raise DomainError("User must retain at least one contact method (phone or email).")
+        if update_email and next_email != self.email:
+            self.email = next_email
+            changed = True
+        if update_phone and next_phone != self.phone:
+            self.phone = next_phone
+            changed = True
         if changed:
             self.updated_at = clock.now()
             _ = actor_id

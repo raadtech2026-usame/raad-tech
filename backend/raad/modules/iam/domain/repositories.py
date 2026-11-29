@@ -42,6 +42,15 @@ class UserRepository(ABC):
     async def get(self, user_id: UserId) -> User | None:
         raise NotImplementedError
 
+    async def list_by_ids(self, user_ids: list[str]) -> list[User]:
+        """Batch-loads users by id without altering per-repository `get` semantics."""
+        users: list[User] = []
+        for uid in dict.fromkeys(user_ids):
+            user = await self.get(UserId(uid))
+            if user is not None:
+                users.append(user)
+        return users
+
     @abstractmethod
     async def get_by_email(self, email: Email) -> User | None:
         """Backs the global email-uniqueness constraint (Database Design §4.3)."""

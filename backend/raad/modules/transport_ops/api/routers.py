@@ -543,6 +543,13 @@ def _driver_dto_to_response(driver: DriverDTO) -> DriverResponse:
         created_at=driver.created_at,
         updated_at=driver.updated_at,
         staff_id=driver.staff_id,
+        full_name=driver.full_name,
+        phone=driver.phone,
+        email=driver.email,
+        user_role=driver.user_role,
+        assigned_vehicle_id=driver.assigned_vehicle_id,
+        assigned_vehicle_label=driver.assigned_vehicle_label,
+        temporary_password=driver.temporary_password,
     )
 
 
@@ -555,6 +562,11 @@ def _driver_summary_dto_to_response(
         status=driver.status,
         staff_id=driver.staff_id,
         full_name=driver.full_name,
+        phone=driver.phone,
+        email=driver.email,
+        user_role=driver.user_role,
+        assigned_vehicle_id=driver.assigned_vehicle_id,
+        assigned_vehicle_label=driver.assigned_vehicle_label,
     )
 
 
@@ -1530,21 +1542,36 @@ async def update_driver(
     driver_service: DriverApplicationService = Depends(get_driver_service),
     uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
 ) -> DriverResponse:
-    if body.license_no is None and body.status is None:
+    update_phone = "phone" in body.model_fields_set
+    update_email = "email" in body.model_fields_set
+    has_profile_edit = (
+        body.license_no is not None
+        or body.full_name is not None
+        or update_phone
+        or update_email
+    )
+    if not has_profile_edit and body.status is None:
         raise ValidationError(
-            "At least one of 'license_no' or 'status' must be provided.",
-            details={"fields": ["license_no", "status"]},
+            "At least one updatable field must be provided.",
+            details={"fields": ["license_no", "status", "full_name", "phone", "email"]},
         )
 
     driver: DriverDTO | None = None
+    temporary_password: str | None = None
 
-    if body.license_no is not None:
+    if has_profile_edit:
         command = UpdateDriverCommand(
             driver_id=driver_id,
-            license_no=body.license_no,
             actor=principal,
+            license_no=body.license_no,
+            full_name=body.full_name,
+            phone=body.phone,
+            update_phone=update_phone,
+            email=body.email,
+            update_email=update_email,
         )
         driver = await driver_service.update_driver(command, uow=uow)
+        temporary_password = driver.temporary_password
 
     if body.status is not None:
         if body.status == "active":
@@ -1559,6 +1586,8 @@ async def update_driver(
             raise ValidationError(
                 f"Unsupported status: {body.status!r}", details={"field": "status"}
             )
+        if temporary_password is not None:
+            driver = dataclasses.replace(driver, temporary_password=temporary_password)
 
     if driver is None:
         # Guaranteed not to happen by the "at least one field" guard above — an explicit

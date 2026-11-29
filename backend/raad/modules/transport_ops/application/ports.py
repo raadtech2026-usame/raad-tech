@@ -92,6 +92,18 @@ class TransportOpsUnitOfWork(UnitOfWork):
     driver_roster_changes: DriverRosterChangeRepository
 
 
+@dataclass(frozen=True)
+class LinkedUserSummary:
+    """Lightweight read summary of a linked `iam.User` for `transport_ops` profiles."""
+
+    id: str
+    role: Role
+    full_name: str
+    email: str | None
+    phone: str | None
+    status: str
+
+
 class UserProvisioningPort(ABC):
     """ADR-0003 (accepted): creates the login-capable `iam.User` a `Parent`/`Driver`
     registration depends on (Database Design §6.3/§6.1 both make `user_id` a required,
@@ -125,10 +137,18 @@ class UserProvisioningPort(ABC):
         full_name: str | None = None,
         phone: str | None = None,
         update_phone: bool = False,
+        email: str | None = None,
+        update_email: bool = False,
+        raise_on_conflict: bool = False,
+        expected_role: Role | None = None,
         actor: Principal | None = None,
     ) -> None:
-        """Optional hook to keep linked `iam.User` display name/phone synced with staff."""
+        """Optional hook to keep linked `iam.User` display name/phone/email synced with staff."""
         return None
+
+    async def get_users_by_ids(self, user_ids: list[str]) -> dict[str, LinkedUserSummary]:
+        """Batch-fetches linked user summaries keyed by user id."""
+        return {}
 
 
 

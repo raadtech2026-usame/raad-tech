@@ -33,6 +33,7 @@ function useEndAssignment(onEnded?: () => void) {
     mutationFn: (assignment: CrewAssignment) => endCrewAssignment(assignment.id),
     onSuccess: (assignment) => {
       queryClient.invalidateQueries({ queryKey: ["transport-staff", "crew"] });
+      queryClient.invalidateQueries({ queryKey: ["drivers"] });
       toast.success("Assignment ended", `${assignment.staffName} — kept in the bus history.`);
       onEnded?.();
     },

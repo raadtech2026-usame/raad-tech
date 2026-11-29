@@ -103,6 +103,7 @@ same way.
 from __future__ import annotations
 
 from dataclasses import replace
+import re
 
 from raad.core.errors.exceptions import (
     AuthorizationError,
@@ -158,9 +159,12 @@ from raad.modules.transport_ops.application.commands import (
     UpdateStudentCommand,
 )
 from raad.modules.transport_ops.application.compliance import planning_compliance_warnings
+from raad.modules.transport_ops.application.import_services import normalize_somali_phone
 from raad.modules.transport_ops.application.ports import (
+    LinkedUserSummary,
     TransportOpsUnitOfWork,
     UserProvisioningPort,
+    VehicleSummaryPort,
 )
 from raad.modules.transport_ops.application.queries import (
     DriverDTO,
@@ -947,6 +951,21 @@ class StudentParentApplicationService:
             return [student_parent_to_dto(link) for link in links]
 
 
+def _normalize_transport_phone(raw: str | None) -> str | None:
+    """Normalizes Somali or international E.164 phone strings for driver/staff profiles."""
+    if raw is None:
+        return None
+    cleaned = re.sub(r"[\s().-]", "", raw.strip())
+    if not cleaned:
+        return None
+    if re.fullmatch(r"\+[1-9]\d{1,14}", cleaned) and not cleaned.startswith("+252"):
+        return cleaned
+    normalized, error = normalize_somali_phone(cleaned)
+    if error:
+        raise ValidationError(error, details={"field": "phone"})
+    return normalized
+
+
 class DriverApplicationService:
     """Driver lifecycle use-cases: register, update, activate, disable, and the
     `GetDriverByIdQuery`/`ListDriversQuery` read paths. Mirrors `ParentApplicationService`'s
@@ -959,10 +978,12 @@ class DriverApplicationService:
         clock: Clock,
         id_generator: IdGenerator,
         user_provisioning: UserProvisioningPort,
+        vehicles: VehicleSummaryPort | None = None,
     ) -> None:
         self._clock = clock
         self._id_generator = id_generator
         self._user_provisioning = user_provisioning
+        self._vehicles = vehicles
 
     async def register_driver(
         self, command: RegisterDriverCommand, *, uow: TransportOpsUnitOfWork
@@ -973,12 +994,16 @@ class DriverApplicationService:
         _enforce_own_organization(
             actor=command.actor, organization_id=command.organization_id
         )
+        normalized_phone = _normalize_transport_phone(command.phone)
+        cleaned_email = command.email.strip() if command.email else None
+        if cleaned_email == "":
+            cleaned_email = None
         user_id, temporary_password = (
             await self._user_provisioning.create_user_with_temporary_password(
                 organization_id=command.organization_id,
                 role=Role.DRIVER,
-                email=command.email,
-                phone=command.phone,
+                email=cleaned_email,
+                phone=normalized_phone,
                 full_name=command.full_name,
                 actor=command.actor,
             )
@@ -990,7 +1015,7 @@ class DriverApplicationService:
                 id=TransportStaffId(self._id_generator.new_id()),
                 organization_id=OrganizationId(command.organization_id),
                 full_name=command.full_name,
-                phone=PhoneNumber(command.phone) if command.phone else None,
+                phone=PhoneNumber(normalized_phone) if normalized_phone else None,
                 role_id=await self._driver_role_id(uow, command.organization_id),
                 clock=self._clock,
                 actor_id=command.actor.user_id,
@@ -1009,21 +1034,110 @@ class DriverApplicationService:
             uow.drivers.add(driver)
             uow.record_events(driver.pull_domain_events())
             await uow.commit()
-            return driver_to_dto(driver), temporary_password
+            return await self._hydrate_single_driver(driver, uow=uow), temporary_password
 
     async def update_driver(
         self, command: UpdateDriverCommand, *, uow: TransportOpsUnitOfWork
     ) -> DriverDTO:
+        normalized_phone = (
+            _normalize_transport_phone(command.phone) if command.update_phone else None
+        )
+        cleaned_name: str | None = None
+        if command.full_name is not None:
+            cleaned_name = command.full_name.strip()
+            if not cleaned_name:
+                raise ValidationError(
+                    "Full name is required.", details={"field": "full_name"}
+                )
+        cleaned_email: str | None = None
+        if command.update_email and command.email is not None:
+            cleaned_email = command.email.strip() or None
+
+        temporary_password: str | None = None
         async with uow:
             driver = await self._get_driver_or_raise(uow, command.driver_id)
-            driver.update_details(
-                license_no=command.license_no,
-                clock=self._clock,
-                actor_id=command.actor.user_id,
+            staff = await uow.staff.get(driver.staff_id)
+            linked_users = await self._user_provisioning.get_users_by_ids(
+                [str(driver.user_id)]
             )
+            linked_user = linked_users.get(str(driver.user_id))
+
+            if command.license_no is not None:
+                driver.update_details(
+                    license_no=command.license_no.strip(),
+                    clock=self._clock,
+                    actor_id=command.actor.user_id,
+                )
+
+            staff_updates: dict[str, object] = {}
+            if cleaned_name is not None:
+                staff_updates["full_name"] = cleaned_name
+            if command.update_phone:
+                staff_updates["phone"] = (
+                    PhoneNumber(normalized_phone) if normalized_phone else None
+                )
+            if staff is not None and staff_updates:
+                staff.update_profile(
+                    clock=self._clock,
+                    actor_id=command.actor.user_id,
+                    **staff_updates,
+                )
+
+            if linked_user is not None and linked_user.role != Role.DRIVER:
+                # Never overwrite a non-driver account (e.g. an org_admin linked by mistake).
+                if command.update_phone or command.update_email:
+                    target_name = cleaned_name or (
+                        staff.full_name if staff is not None else linked_user.full_name
+                    )
+                    target_phone = (
+                        normalized_phone
+                        if command.update_phone
+                        else (str(staff.phone) if staff and staff.phone else None)
+                    )
+                    target_email = cleaned_email if command.update_email else None
+                    if target_phone is None and target_email is None:
+                        raise ValidationError(
+                            "A phone number or email is required to provision a driver login."
+                        )
+                    new_user_id, temporary_password = (
+                        await self._user_provisioning.create_user_with_temporary_password(
+                            organization_id=str(driver.organization_id),
+                            role=Role.DRIVER,
+                            email=target_email,
+                            phone=target_phone,
+                            full_name=target_name,
+                            actor=command.actor,
+                        )
+                    )
+                    driver.rebind_user(
+                        UserId(new_user_id),
+                        clock=self._clock,
+                        actor_id=command.actor.user_id,
+                    )
+            elif (
+                cleaned_name is not None
+                or command.update_phone
+                or command.update_email
+            ):
+                await self._user_provisioning.update_user_profile(
+                    user_id=str(driver.user_id),
+                    full_name=cleaned_name,
+                    phone=normalized_phone,
+                    update_phone=command.update_phone,
+                    email=cleaned_email,
+                    update_email=command.update_email,
+                    raise_on_conflict=True,
+                    expected_role=Role.DRIVER,
+                    actor=command.actor,
+                )
+
             uow.record_events(driver.pull_domain_events())
+            if staff is not None:
+                uow.record_events(staff.pull_domain_events())
             await uow.commit()
-            return driver_to_dto(driver)
+            return await self._hydrate_single_driver(
+                driver, uow=uow, temporary_password=temporary_password
+            )
 
     async def activate_driver(
         self, command: ActivateDriverCommand, *, uow: TransportOpsUnitOfWork
@@ -1033,7 +1147,7 @@ class DriverApplicationService:
             driver.activate(clock=self._clock, actor_id=command.actor.user_id)
             uow.record_events(driver.pull_domain_events())
             await uow.commit()
-            return driver_to_dto(driver)
+            return await self._hydrate_single_driver(driver, uow=uow)
 
     async def disable_driver(
         self, command: DisableDriverCommand, *, uow: TransportOpsUnitOfWork
@@ -1043,14 +1157,14 @@ class DriverApplicationService:
             driver.disable(clock=self._clock, actor_id=command.actor.user_id)
             uow.record_events(driver.pull_domain_events())
             await uow.commit()
-            return driver_to_dto(driver)
+            return await self._hydrate_single_driver(driver, uow=uow)
 
     async def get_driver_by_id(
         self, query: GetDriverByIdQuery, *, uow: TransportOpsUnitOfWork
     ) -> DriverDTO:
         async with uow:
             driver = await self._get_driver_or_raise(uow, query.driver_id)
-            return driver_to_dto(driver)
+            return await self._hydrate_single_driver(driver, uow=uow)
 
     async def get_driver_by_user_id(
         self, user_id: str, *, uow: TransportOpsUnitOfWork
@@ -1075,20 +1189,111 @@ class DriverApplicationService:
                 filters=query.filters,
                 search=query.search,
             )
-            staff = await uow.staff.list_by_ids([str(d.staff_id) for d in page.data])
-            names = {str(s.id): s.full_name for s in staff}
-            return OffsetPage(
-                data=[
+            staff_by_id, users_by_id, vehicle_by_staff = await self._load_driver_context(
+                page.data, uow=uow
+            )
+            dtos: list[DriverSummaryDTO] = []
+            for driver in page.data:
+                staff_rec = staff_by_id.get(str(driver.staff_id))
+                user_rec = users_by_id.get(str(driver.user_id))
+                vehicle_id, vehicle_label = vehicle_by_staff.get(
+                    str(driver.staff_id), (None, None)
+                )
+                dtos.append(
                     replace(
                         driver_to_summary_dto(driver),
-                        full_name=names.get(str(driver.staff_id)),
+                        full_name=staff_rec.full_name if staff_rec else None,
+                        phone=str(staff_rec.phone) if staff_rec and staff_rec.phone else (user_rec.phone if user_rec else None),
+                        email=user_rec.email if user_rec else None,
+                        user_role=user_rec.role.value.lower() if user_rec else None,
+                        assigned_vehicle_id=vehicle_id,
+                        assigned_vehicle_label=vehicle_label,
                     )
-                    for driver in page.data
-                ],
+                )
+            return OffsetPage(
+                data=dtos,
                 total=page.total,
                 page=page.page,
                 page_size=page.page_size,
             )
+
+    async def _hydrate_single_driver(
+        self,
+        driver: Driver,
+        *,
+        uow: TransportOpsUnitOfWork,
+        temporary_password: str | None = None,
+    ) -> DriverDTO:
+        staff_by_id, users_by_id, vehicle_by_staff = await self._load_driver_context(
+            [driver], uow=uow
+        )
+        staff_rec = staff_by_id.get(str(driver.staff_id))
+        user_rec = users_by_id.get(str(driver.user_id))
+        vehicle_id, vehicle_label = vehicle_by_staff.get(
+            str(driver.staff_id), (None, None)
+        )
+        return replace(
+            driver_to_dto(driver),
+            full_name=staff_rec.full_name if staff_rec else None,
+            phone=str(staff_rec.phone) if staff_rec and staff_rec.phone else (user_rec.phone if user_rec else None),
+            email=user_rec.email if user_rec else None,
+            user_role=user_rec.role.value.lower() if user_rec else None,
+            assigned_vehicle_id=vehicle_id,
+            assigned_vehicle_label=vehicle_label,
+            temporary_password=temporary_password,
+        )
+
+    async def _load_driver_context(
+        self, drivers: list[Driver], *, uow: TransportOpsUnitOfWork
+    ) -> tuple[
+        dict[str, TransportStaff],
+        dict[str, LinkedUserSummary],
+        dict[str, tuple[str, str]],
+    ]:
+        if not drivers:
+            return {}, {}, {}
+        staff_rows = await uow.staff.list_by_ids([str(d.staff_id) for d in drivers])
+        staff_by_id = {str(s.id): s for s in staff_rows}
+        users_by_id = await self._user_provisioning.get_users_by_ids(
+            [str(d.user_id) for d in drivers]
+        )
+        vehicle_by_staff: dict[str, tuple[str, str]] = {}
+        staff_assignments_repo = getattr(uow, "staff_assignments", None)
+        if self._vehicles is not None and staff_assignments_repo is not None:
+            today = self._clock.now().date()
+            active_assignments = await staff_assignments_repo.list_between(today, today)
+            staff_org_ids = {str(d.staff_id): str(d.organization_id) for d in drivers}
+            best_by_staff: dict[str, tuple[str, str]] = {}
+            vehicles_by_org: dict[str, list[str]] = {}
+            for assignment in sorted(
+                active_assignments,
+                key=lambda item: (item.kind.value != "permanent", item.starts_on),
+            ):
+                sid = str(assignment.staff_id)
+                if sid not in staff_org_ids or sid in best_by_staff:
+                    continue
+                vid = str(assignment.vehicle_id)
+                org_id = staff_org_ids[sid]
+                best_by_staff[sid] = (org_id, vid)
+                vehicles_by_org.setdefault(org_id, []).append(vid)
+            summaries_by_org_vehicle: dict[tuple[str, str], str] = {}
+            for org_id, vehicle_ids in vehicles_by_org.items():
+                summaries = await self._vehicles.summaries(
+                    vehicle_ids, organization_id=org_id
+                )
+                for vid, summary in summaries.items():
+                    label = (
+                        f"{summary.plate_no} — {summary.label}"
+                        if summary.label and summary.label != summary.plate_no
+                        else summary.plate_no
+                    )
+                    summaries_by_org_vehicle[(org_id, vid)] = label
+            for sid, (org_id, vid) in best_by_staff.items():
+                vehicle_by_staff[sid] = (
+                    vid,
+                    summaries_by_org_vehicle.get((org_id, vid), vid),
+                )
+        return staff_by_id, users_by_id, vehicle_by_staff
 
     @staticmethod
     async def _driver_role_id(

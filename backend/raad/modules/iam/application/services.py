@@ -25,6 +25,7 @@ from raad.core.errors.exceptions import (
     AccountLockedError,
     AuthenticationError,
     AuthorizationError,
+    ConflictError,
     DomainError,
     NotFoundError,
     ValidationError,
@@ -398,12 +399,16 @@ class UserApplicationService:
     async def update_linked_profile(
         self, command: UpdateLinkedUserProfileCommand, *, uow: IamUnitOfWork
     ) -> UserDTO | None:
-        """Synchronizes a linked user's display name and phone (for example, when a driver's
-        staff profile is updated) without changing role or scope."""
+        """Synchronizes a linked user's display name, phone, and email without changing role or scope."""
         async with uow:
             user = await uow.users.get(UserId(command.user_id))
             if user is None:
                 return None
+            if command.expected_role is not None and user.role != command.expected_role:
+                raise ConflictError(
+                    f"Linked user account has role '{user.role.value}', expected '{command.expected_role.value}'.",
+                    details={"field": "user_id", "user_role": user.role.value},
+                )
             new_phone: PhoneNumber | None = None
             if command.update_phone and command.phone:
                 normalized = normalize_phone_identifier(command.phone)
@@ -412,13 +417,39 @@ class UserApplicationService:
                     if user.phone is None or new_phone != user.phone:
                         existing = await uow.users.get_by_phone(new_phone)
                         if existing is not None and existing.id != user.id:
+                            if command.raise_on_conflict:
+                                raise ConflictError(
+                                    f"Phone number {new_phone} is already in use by another account.",
+                                    details={"field": "phone"},
+                                )
                             new_phone = user.phone
+                elif command.raise_on_conflict:
+                    raise ValidationError(
+                        "Invalid phone number format.",
+                        details={"field": "phone"},
+                    )
                 else:
                     new_phone = user.phone
+            new_email: Email | None = None
+            if command.update_email and command.email:
+                cleaned_email = command.email.strip()
+                if cleaned_email:
+                    new_email = Email(cleaned_email)
+                    if user.email is None or new_email != user.email:
+                        existing_email = await uow.users.get_by_email(new_email)
+                        if existing_email is not None and existing_email.id != user.id:
+                            if command.raise_on_conflict:
+                                raise ConflictError(
+                                    f"Email address {new_email} is already in use by another account.",
+                                    details={"field": "email"},
+                                )
+                            new_email = user.email
             changed = user.update_contact_details(
                 full_name=command.full_name,
                 phone=new_phone,
                 update_phone=command.update_phone,
+                email=new_email,
+                update_email=command.update_email,
                 clock=self._clock,
                 actor_id=command.actor.user_id if command.actor else None,
             )
@@ -426,6 +457,16 @@ class UserApplicationService:
                 uow.record_events(user.pull_domain_events())
                 await uow.commit()
             return user_to_dto(user)
+
+    async def list_users_by_ids(
+        self, user_ids: list[str], *, uow: IamUnitOfWork
+    ) -> dict[str, UserDTO]:
+        """Batch-loads users by id for cross-module read enrichment."""
+        if not user_ids:
+            return {}
+        async with uow:
+            users = await uow.users.list_by_ids(user_ids)
+            return {dto.id: dto for dto in (user_to_dto(u) for u in users)}
 
     async def get_user_by_id(
         self, query: GetUserByIdQuery, *, uow: IamUnitOfWork

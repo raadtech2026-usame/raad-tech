@@ -91,6 +91,10 @@ class UpdateLinkedUserProfileCommand:
     full_name: str | None = None
     phone: str | None = None
     update_phone: bool = False
+    email: str | None = None
+    update_email: bool = False
+    raise_on_conflict: bool = False
+    expected_role: Role | None = None
     actor: Principal | None = None
 
 

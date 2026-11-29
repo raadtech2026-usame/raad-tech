@@ -325,6 +325,13 @@ class DriverResponse(BaseModel):
     updated_at: datetime
     #: ADR-0049: the staff record holding this driver's name and phone.
     staff_id: str
+    full_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    user_role: str | None = None
+    assigned_vehicle_id: str | None = None
+    assigned_vehicle_label: str | None = None
+    temporary_password: str | None = None
 
 
 class DriverSummaryResponse(BaseModel):
@@ -334,6 +341,11 @@ class DriverSummaryResponse(BaseModel):
     staff_id: str
     #: The staff member's name (ADR-0049); `None` only if the staff record is out of scope.
     full_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    user_role: str | None = None
+    assigned_vehicle_id: str | None = None
+    assigned_vehicle_label: str | None = None
 
 
 class RegisterDriverRequest(BaseModel):
@@ -357,16 +369,16 @@ class DriverCreatedResponse(BaseModel):
 
 
 class UpdateDriverRequest(BaseModel):
-    """Uniform-CRUD `PATCH /drivers/{id}` (API Contracts §4 preamble's general uniform-CRUD
-    convention — no `/drivers` row exists in §4.3 itself, see `routers.py`'s module docstring).
-    Bundles `license_no`/`status` in one request, mirroring `UpdateParentRequest`'s composed-
-    fields shape, since no dedicated behavioral status sub-route is documented for `/drivers`
-    either.
+    """Uniform-CRUD `PATCH /drivers/{id}` accepting driver license/status plus the person's
+    name, phone, and email so driver edits sync `Driver`, `TransportStaff`, and linked `iam.User`.
 
     At least one field must be given."""
 
     license_no: str | None = None
     status: str | None = None
+    full_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
 
 
 class StopResponse(BaseModel):

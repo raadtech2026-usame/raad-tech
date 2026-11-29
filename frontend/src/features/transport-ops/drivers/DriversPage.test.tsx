@@ -9,12 +9,20 @@ vi.mock("./api", () => ({
   listDrivers: vi.fn(),
   getDriver: vi.fn(),
   registerDriver: vi.fn(),
+  updateDriver: vi.fn(),
   updateDriverStatus: vi.fn(),
   listOrganizationsForPicker: vi.fn(),
 }));
 
 vi.mock("../staff/api", () => ({
   listStaffDocuments: vi.fn().mockResolvedValue([]),
+  listCrew: vi.fn().mockResolvedValue([]),
+  listVehiclesForPicker: vi.fn().mockResolvedValue([]),
+  listStaff: vi.fn().mockResolvedValue({ data: [], page: { total: 0, page: 1, pageSize: 100 } }),
+  listStaffRoles: vi.fn().mockResolvedValue([]),
+  listRoutesForPicker: vi.fn().mockResolvedValue([]),
+  assignToBus: vi.fn(),
+  endCrewAssignment: vi.fn(),
   downloadStaffDocumentAttachment: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -69,6 +77,9 @@ describe("DriversPage", () => {
     vi.mocked(api.listDrivers).mockReset();
     vi.mocked(api.getDriver).mockReset().mockResolvedValue(DRIVER_DETAIL);
     vi.mocked(api.updateDriverStatus).mockReset();
+    vi.mocked(api.updateDriver).mockReset();
+    vi.mocked(staffApi.listCrew).mockReset().mockResolvedValue([]);
+    vi.mocked(staffApi.listVehiclesForPicker).mockReset().mockResolvedValue([]);
     vi.mocked(staffApi.listStaffDocuments).mockReset().mockResolvedValue([]);
     vi.mocked(staffApi.downloadStaffDocumentAttachment).mockReset().mockResolvedValue(undefined);
     vi.mocked(api.listOrganizationsForPicker)
@@ -153,6 +164,47 @@ describe("DriversPage", () => {
     await within(dialog).findByText("Green Valley School");
 
     expect(within(dialog).queryByRole("button", { name: "Deactivate" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Edit driver" })).not.toBeInTheDocument();
+  });
+
+  it("lets a founder open Edit driver and submit updated name and license", async () => {
+    vi.mocked(api.listDrivers).mockResolvedValue(
+      pageOf([{ ...DRIVER_SUMMARY, phone: "+252614883371", assignedVehicleLabel: "AJ-7986 — BUSKA 4AAD" }], 1),
+    );
+    vi.mocked(api.getDriver).mockResolvedValue({
+      ...DRIVER_DETAIL,
+      fullName: "DOOLI",
+      phone: "+252614883371",
+      userRole: "driver",
+      assignedVehicleLabel: "AJ-7986 — BUSKA 4AAD",
+    });
+    vi.mocked(api.updateDriver).mockResolvedValue({
+      ...DRIVER_DETAIL,
+      fullName: "Goobe",
+      phone: "+252614883371",
+      licenseNo: "AJ-7987",
+    });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("DL-00231")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("DL-00231"));
+
+    const drawer = await screen.findByRole("dialog");
+    await within(drawer).findByText("Green Valley School");
+
+    await userEvent.click(within(drawer).getByRole("button", { name: "Edit driver" }));
+    const editDialog = (await screen.findAllByRole("dialog")).at(-1)!;
+    const nameInput = within(editDialog).getByPlaceholderText(/Hassan Warsame/i);
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, "Goobe");
+    await userEvent.click(within(editDialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(api.updateDriver).toHaveBeenCalledWith(DRIVER_SUMMARY.id, {
+        fullName: "Goobe",
+        licenseNo: "DL-00231",
+      }),
+    );
   });
 
   it("renders driver identity documents and allows viewing attachments", async () => {

@@ -496,13 +496,19 @@ class TransportStaffApplicationService:
             await uow.commit()
             dto = await self._staff_dto(uow, staff)
         if driver is not None:
-            await self._user_provisioning.update_user_profile(
-                user_id=str(driver.user_id),
-                full_name=staff.full_name if "full_name" in values else None,
-                phone=_str_or_none(staff.phone),
-                update_phone="phone" in values,
-                actor=command.actor,
+            linked_users = await self._user_provisioning.get_users_by_ids(
+                [str(driver.user_id)]
             )
+            linked_user = linked_users.get(str(driver.user_id))
+            if linked_user is None or linked_user.role == Role.DRIVER:
+                await self._user_provisioning.update_user_profile(
+                    user_id=str(driver.user_id),
+                    full_name=staff.full_name if "full_name" in values else None,
+                    phone=_str_or_none(staff.phone),
+                    update_phone="phone" in values,
+                    expected_role=Role.DRIVER,
+                    actor=command.actor,
+                )
         return dto
 
     async def change_status(

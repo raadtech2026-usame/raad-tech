@@ -118,6 +118,18 @@ class SqlAlchemyUserRepository(SqlAlchemyRepositoryBase[UserModel], UserReposito
         row = await self.get_by_id(str(user_id))
         return self._track(row)
 
+    async def list_by_ids(self, user_ids: list[str]) -> list[User]:
+        if not user_ids:
+            return []
+        statement = self._apply_scope(
+            select(UserModel).where(
+                UserModel.id.in_(sorted(set(user_ids))),
+                UserModel.deleted_at.is_(None),
+            )
+        )
+        rows = (await self._session.execute(statement)).scalars().all()
+        return [self._track(row) for row in rows]  # type: ignore[misc]
+
     async def get_by_email(self, email: Email) -> User | None:
         statement = select(UserModel).where(
             UserModel.email == str(email), UserModel.deleted_at.is_(None)

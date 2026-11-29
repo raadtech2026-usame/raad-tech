@@ -140,6 +140,7 @@ export function AssignToBusForm({
       }),
     onSuccess: (assignment) => {
       queryClient.invalidateQueries({ queryKey: ["transport-staff", "crew"] });
+      queryClient.invalidateQueries({ queryKey: ["drivers"] });
       toast.success("Assigned to bus", assignment.staffName);
       for (const warning of assignment.warnings) toast.info("Documents", warning);
       onClose();

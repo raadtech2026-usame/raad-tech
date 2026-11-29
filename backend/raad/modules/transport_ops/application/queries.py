@@ -326,6 +326,13 @@ class DriverDTO:
     updated_at: datetime
     #: ADR-0049: the staff record holding this driver's name and phone.
     staff_id: str
+    full_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    user_role: str | None = None
+    assigned_vehicle_id: str | None = None
+    assigned_vehicle_label: str | None = None
+    temporary_password: str | None = None
 
 
 @dataclass(frozen=True)
@@ -341,6 +348,11 @@ class DriverSummaryDTO:
     staff_id: str
     #: ADR-0049: the staff member's name, filled in by `list_drivers`.
     full_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    user_role: str | None = None
+    assigned_vehicle_id: str | None = None
+    assigned_vehicle_label: str | None = None
 
 
 def driver_to_dto(driver: Driver) -> DriverDTO:

@@ -98,6 +98,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from raad.core.db.repository import FilterField, SqlAlchemyRepositoryBase
 from raad.core.db.unit_of_work import SqlAlchemyUnitOfWork
+from raad.core.errors.exceptions import ValidationError
 from raad.core.pagination import (
     FilterCondition,
     OffsetPage,
@@ -553,8 +554,9 @@ class SqlAlchemyDriverRepository(
     sortable_fields = {
         "license_no": "license_no",
         "status": "status",
+        "full_name": "full_name",
     }
-    searchable_fields = ("license_no",)
+    searchable_fields = ("license_no", "full_name", "phone")
 
     def __init__(
         self, session: AsyncSession, *, scope: TenantRegionScope | None = None
@@ -622,19 +624,57 @@ class SqlAlchemyDriverRepository(
         filters: list[FilterCondition],
         search: str | None,
     ) -> OffsetPage[Driver]:
-        """Tenant-scoped exactly like `list_all` above (ADR-0021, `_apply_scope`) — not the
-        unrestricted posture this docstring described before that fix landed."""
-        raw_page = await super().list_page(
-            page_request,
-            sort=sort,
-            filters=filters,
-            search=search,
+        """Tenant-scoped exactly like `list_all` above (ADR-0021, `_apply_scope`), joining
+        `transport_staff` so search and sorting work over staff name and phone too."""
+        base = (
+            select(DriverModel)
+            .outerjoin(
+                TransportStaffModel,
+                DriverModel.staff_id == TransportStaffModel.id,
+            )
+            .where(DriverModel.deleted_at.is_(None))
         )
+        base = self._apply_scope(base)
+        base = self._apply_filters(base, filters)
+        if search:
+            term = f"%{search}%"
+            base = base.where(
+                or_(
+                    DriverModel.license_no.ilike(term),
+                    TransportStaffModel.full_name.ilike(term),
+                    TransportStaffModel.phone.ilike(term),
+                )
+            )
+        total = (
+            await self._session.execute(
+                select(func.count()).select_from(base.subquery())
+            )
+        ).scalar_one()
+
+        if sort:
+            order_columns = []
+            for spec in sort:
+                if spec.field == "full_name":
+                    column = func.lower(TransportStaffModel.full_name)
+                elif spec.field in ("license_no", "status"):
+                    column = getattr(DriverModel, spec.field)
+                else:
+                    raise ValidationError(
+                        f"Field {spec.field!r} is not sortable on this resource.",
+                        details={"field": spec.field},
+                    )
+                order_columns.append(column.desc() if spec.descending else column.asc())
+            statement = base.order_by(*order_columns)
+        else:
+            statement = base.order_by(DriverModel.id.asc())
+
+        statement = statement.offset(page_request.offset).limit(page_request.page_size)
+        rows = list((await self._session.execute(statement)).scalars().all())
         return OffsetPage(
-            data=[self._track(row) for row in raw_page.data],  # type: ignore[misc]
-            total=raw_page.total,
-            page=raw_page.page,
-            page_size=raw_page.page_size,
+            data=[self._track(row) for row in rows],  # type: ignore[misc]
+            total=total,
+            page=page_request.page,
+            page_size=page_request.page_size,
         )
 
     def flush_tracked_changes(self) -> None:

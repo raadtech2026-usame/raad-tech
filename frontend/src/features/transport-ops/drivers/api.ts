@@ -23,14 +23,16 @@ export interface Driver {
   updatedAt: string;
   /** ADR-0049: the staff record holding this driver's name and phone. */
   staffId: string;
+  fullName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  userRole?: string | null;
+  assignedVehicleId?: string | null;
+  assignedVehicleLabel?: string | null;
+  temporaryPassword?: string | null;
 }
 
-/** `DriverSummaryResponse` (`transport_ops/api/schemas.py`) — the *only* shape `GET /drivers`
- * returns. **`Driver` has no `full_name` of its own at all** (unlike `Student`/`Parent`) — Database
- * Design §6.1 gives the table no such column, so `licenseNo` stands in as this entity's only
- * readable identifying field, mirroring `infra/repositories.py`'s own
- * `SqlAlchemyDriverRepository` docstring verbatim. `DriversPage`'s table therefore shows
- * "License No" as its primary column, not a person's name. */
+/** `DriverSummaryResponse` (`transport_ops/api/schemas.py`) — returned by `GET /drivers`. */
 export interface DriverSummary {
   id: string;
   licenseNo: string;
@@ -38,6 +40,11 @@ export interface DriverSummary {
   /** ADR-0049: every driver is a staff member; the name comes from that record. */
   staffId: string;
   fullName: string | null;
+  phone?: string | null;
+  email?: string | null;
+  userRole?: string | null;
+  assignedVehicleId?: string | null;
+  assignedVehicleLabel?: string | null;
 }
 
 /** Wire shape of `DriverResponse` — snake_case, exactly as the backend serializes it. */
@@ -50,6 +57,13 @@ interface DriverWire {
   created_at: string;
   updated_at: string;
   staff_id: string;
+  full_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  user_role?: string | null;
+  assigned_vehicle_id?: string | null;
+  assigned_vehicle_label?: string | null;
+  temporary_password?: string | null;
 }
 
 /** Wire shape of `DriverSummaryResponse`. */
@@ -59,6 +73,11 @@ interface DriverSummaryWire {
   status: string;
   staff_id: string;
   full_name: string | null;
+  phone?: string | null;
+  email?: string | null;
+  user_role?: string | null;
+  assigned_vehicle_id?: string | null;
+  assigned_vehicle_label?: string | null;
 }
 
 function toDriver(wire: DriverWire): Driver {
@@ -71,6 +90,13 @@ function toDriver(wire: DriverWire): Driver {
     createdAt: wire.created_at,
     updatedAt: wire.updated_at,
     staffId: wire.staff_id,
+    ...(wire.full_name !== undefined ? { fullName: wire.full_name } : {}),
+    ...(wire.phone !== undefined ? { phone: wire.phone } : {}),
+    ...(wire.email !== undefined ? { email: wire.email } : {}),
+    ...(wire.user_role !== undefined ? { userRole: wire.user_role } : {}),
+    ...(wire.assigned_vehicle_id !== undefined ? { assignedVehicleId: wire.assigned_vehicle_id } : {}),
+    ...(wire.assigned_vehicle_label !== undefined ? { assignedVehicleLabel: wire.assigned_vehicle_label } : {}),
+    ...(wire.temporary_password !== undefined ? { temporaryPassword: wire.temporary_password } : {}),
   };
 }
 
@@ -81,6 +107,11 @@ function toDriverSummary(wire: DriverSummaryWire): DriverSummary {
     status: wire.status as DriverStatus,
     staffId: wire.staff_id,
     fullName: wire.full_name,
+    ...(wire.phone !== undefined ? { phone: wire.phone } : {}),
+    ...(wire.email !== undefined ? { email: wire.email } : {}),
+    ...(wire.user_role !== undefined ? { userRole: wire.user_role } : {}),
+    ...(wire.assigned_vehicle_id !== undefined ? { assignedVehicleId: wire.assigned_vehicle_id } : {}),
+    ...(wire.assigned_vehicle_label !== undefined ? { assignedVehicleLabel: wire.assigned_vehicle_label } : {}),
   };
 }
 
@@ -151,6 +182,30 @@ export async function updateDriverStatus(id: string, status: DriverStatus): Prom
   const wire = await apiRequest<DriverWire>(`/drivers/${id}`, {
     method: "PATCH",
     body: { status },
+  });
+  return toDriver(wire);
+}
+
+export interface UpdateDriverInput {
+  fullName?: string;
+  phone?: string | null;
+  email?: string | null;
+  licenseNo?: string;
+  status?: DriverStatus;
+}
+
+/** `PATCH /drivers/{id}` updating profile fields (name, phone, email, license_no) and
+ * keeping `Driver`, `TransportStaff`, and linked `iam.User` synchronized. */
+export async function updateDriver(id: string, input: UpdateDriverInput): Promise<Driver> {
+  const body: Record<string, string | null> = {};
+  if (input.fullName !== undefined) body.full_name = input.fullName;
+  if (input.phone !== undefined) body.phone = input.phone;
+  if (input.email !== undefined) body.email = input.email;
+  if (input.licenseNo !== undefined) body.license_no = input.licenseNo;
+  if (input.status !== undefined) body.status = input.status;
+  const wire = await apiRequest<DriverWire>(`/drivers/${id}`, {
+    method: "PATCH",
+    body,
   });
   return toDriver(wire);
 }
