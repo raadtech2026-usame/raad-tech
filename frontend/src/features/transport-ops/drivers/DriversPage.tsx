@@ -122,6 +122,7 @@ export function DriversPage() {
   const organizationsLookup = useQuery({
     queryKey: ["organizations", "picker-lookup"],
     queryFn: () => listOrganizationsForPicker(""),
+    enabled: principal?.role !== "org_admin",
     staleTime: 60_000,
   });
 

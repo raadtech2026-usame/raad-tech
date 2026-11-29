@@ -128,6 +128,10 @@ export function DriverTodayPage() {
   const vehicles = vehiclesQuery.data ?? [];
   const students = studentsQuery.data ?? [];
   const pendingChanges = (changesQuery.data ?? []).filter((c) => c.approvalStatus === "pending").length;
+  const portalError =
+    (tripsQuery.isError ? tripsQuery.error : null) ??
+    (vehiclesQuery.isError ? vehiclesQuery.error : null) ??
+    (studentsQuery.isError ? studentsQuery.error : null);
 
   function renderTripCard(trip: MyTrip) {
     const canStart = trip.status === "scheduled";
@@ -215,7 +219,17 @@ export function DriverTodayPage() {
       </div>
 
       <PageSection title="Today's Trips">
-        {tripsQuery.isLoading ? (
+        {portalError ? (
+          <EmptyState
+            icon={<CalendarClock size={22} />}
+            title="Could not load driver data"
+            description={
+              portalError instanceof ApiError
+                ? portalError.message
+                : "Please check your connection or contact your school administrator."
+            }
+          />
+        ) : tripsQuery.isLoading ? (
           <Skeleton height={120} />
         ) : trips.length === 0 ? (
           <EmptyState

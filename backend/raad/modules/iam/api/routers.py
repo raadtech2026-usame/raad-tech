@@ -233,8 +233,9 @@ async def login(
     auth_service: AuthApplicationService = Depends(get_auth_service),
     uow: IamUnitOfWork = Depends(get_iam_uow),
 ) -> TokenResponse:
-    email = body.identifier if "@" in body.identifier else None
-    phone = body.identifier if body.identifier.startswith("+") else None
+    identifier = body.identifier.strip()
+    email = identifier if "@" in identifier else None
+    phone = identifier if identifier and "@" not in identifier else None
     command = LoginCommand(
         email=email,
         phone=phone,

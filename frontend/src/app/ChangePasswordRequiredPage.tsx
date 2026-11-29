@@ -17,6 +17,7 @@ import styles from "./ChangePasswordRequiredPage.module.css";
 
 const schema = z
   .object({
+    currentPassword: z.string().optional(),
     newPassword: z.string().min(10, "Must be at least 10 characters"),
     confirmPassword: z.string(),
   })
@@ -31,30 +32,34 @@ type FormValues = z.infer<typeof schema>;
  * ADR-0017 / ADR-0017 Amendment: `RouteGuard` (`enforcePasswordChange`) redirects here — before
  * any other `/platform`/`/org` route — whenever the signed-in principal still holds a one-time
  * hand-off temporary password (`Principal.isPasswordChangeRequired`, sourced from the backend's
- * own login/refresh response, not a client-only flag per `.claude/rules/frontend.md` #2). No
- * "current password" field: `POST /auth/change-password` is identified by the bearer token
- * alone and doesn't ask for one (`ChangePasswordRequest`, backend `iam/api/schemas.py`).
+ * own login/refresh response, not a client-only flag per `.claude/rules/frontend.md` #2).
+ * Voluntary password changes (when `isPasswordChangeRequired` is false) also ask for
+ * `current_password`, matching the backend's `ChangePasswordCommand` rule.
  */
 export function ChangePasswordRequiredPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const principal = useAuthStore((s) => s.principal);
   const clearPasswordChangeRequired = useAuthStore((s) => s.clearPasswordChangeRequired);
+  const requiresCurrentPassword = principal?.isPasswordChangeRequired === false;
 
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { newPassword: "", confirmPassword: "" },
+    defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
   });
 
   const mutation = useMutation({
-    mutationFn: (values: FormValues) => changePassword(values.newPassword),
+    mutationFn: (values: FormValues) =>
+      changePassword(values.newPassword, requiresCurrentPassword ? values.currentPassword : undefined),
     onSuccess: () => {
       clearPasswordChangeRequired();
       toast.success("Password changed", "You're all set.");
@@ -67,7 +72,13 @@ export function ChangePasswordRequiredPage() {
     },
   });
 
-  const onValid = handleSubmit((values) => mutation.mutate(values));
+  const onValid = handleSubmit((values) => {
+    if (requiresCurrentPassword && !values.currentPassword?.trim()) {
+      setError("currentPassword", { message: "Current password is required" });
+      return;
+    }
+    mutation.mutate(values);
+  });
 
   return (
     <main className={styles.page}>
@@ -78,18 +89,41 @@ export function ChangePasswordRequiredPage() {
           </span>
           <div className={styles.heading}>Set a new password</div>
           <p className={styles.tagline}>
-            Your account was created with a temporary password. Choose a new one before
-            continuing.
+            {requiresCurrentPassword
+              ? "Enter your current password and choose a new password."
+              : "Your account was created with a temporary password. Choose a new one before continuing."}
           </p>
         </div>
 
         <form className={styles.form} onSubmit={onValid} noValidate>
+          {requiresCurrentPassword && (
+            <FormField label="Current password" error={errors.currentPassword?.message}>
+              <div className={styles.passwordWrapper}>
+                <Input
+                  type={showCurrentPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  autoFocus
+                  invalid={!!errors.currentPassword}
+                  className={styles.passwordInput}
+                  {...register("currentPassword")}
+                />
+                <button
+                  type="button"
+                  className={styles.passwordToggle}
+                  onClick={() => setShowCurrentPassword((p) => !p)}
+                  aria-label={showCurrentPassword ? "Hide password" : "Show password"}
+                >
+                  {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </FormField>
+          )}
           <FormField label="New password" error={errors.newPassword?.message}>
             <div className={styles.passwordWrapper}>
               <Input
                 type={showNewPassword ? "text" : "password"}
                 autoComplete="new-password"
-                autoFocus
+                autoFocus={!requiresCurrentPassword}
                 invalid={!!errors.newPassword}
                 className={styles.passwordInput}
                 {...register("newPassword")}

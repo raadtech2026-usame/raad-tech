@@ -7,7 +7,7 @@ import { getRoleDisplay } from "../../shared/auth/roleDisplay";
 import { Avatar } from "../../shared/components/Avatar/Avatar";
 import { IconButton } from "../../shared/components/IconButton/IconButton";
 import { Input } from "../../shared/components/Input/Input";
-import { platformNav, organizationNav, getNavForRole } from "./navConfig";
+import { platformNav, organizationNav, driverNav, getNavForRole } from "./navConfig";
 import styles from "./TopBar.module.css";
 
 export interface TopBarProps {
@@ -79,7 +79,12 @@ export function TopBar({
 
   const availableNav = useMemo(() => {
     if (!principal) return [];
-    const baseNav = principal.role === "org_admin" ? organizationNav : platformNav;
+    const baseNav =
+      principal.role === "org_admin"
+        ? organizationNav
+        : principal.role === "driver"
+          ? driverNav
+          : platformNav;
     const items = getNavForRole(baseNav, principal.role);
     return items.filter((item): item is Extract<typeof item, { type: "link" }> => item.type === "link");
   }, [principal]);

@@ -185,6 +185,9 @@ class _InMemoryTrips:
     def __init__(self) -> None:
         self.by_id: dict = {}
 
+    def add(self, trip) -> None:
+        self.by_id[str(trip.id)] = trip
+
     async def list_between(self, start, end, *, vehicle_id=None):
         return []
 
@@ -622,6 +625,52 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([s["full_name"] for s in students], ["Fartuun Axmed", "Guuleed Xasan"])
         self.assertTrue(all(s["vehicle_id"] == BUS_OWN_ID for s in students))
+
+    async def test_create_my_trip_uses_assigned_bus_and_lookup_normalizes_phone(self) -> None:
+        self.uow.timetable.add(
+            RouteTimetableEntry.create(
+                id=RouteTimetableEntryId("01J00000000000000000000090"),
+                organization_id=OrganizationId(ORG_ID),
+                route_id=RouteId(ROUTE_ID),
+                vehicle_id=VehicleId(BUS_OWN_ID),
+                trip_type=TripType.MORNING,
+                weekdays=(1, 2, 3, 4, 5, 6, 7),
+                planned_departure=time(7, 0),
+                default_driver_id=DriverId(DRIVER_ID),
+                valid_from=date(2026, 1, 1),
+                valid_until=None,
+                is_active=True,
+                clock=self.clock,
+            )
+        )
+        trip = await self.self_service.create_my_trip(
+            self.driver_principal,
+            route_id=ROUTE_ID,
+            trip_type="morning",
+            scheduled_date=date(2026, 11, 29),
+            vehicle_id=None,
+            uow=self.uow,
+        )
+        self.assertIsNotNone(trip.vehicle)
+        assert trip.vehicle is not None
+        self.assertEqual(trip.vehicle.id, BUS_OWN_ID)
+
+        par_id = ParentId("01J00000000000000000000091")
+        self.uow.parents.add(
+            Parent.register(
+                id=par_id,
+                organization_id=OrganizationId(ORG_ID),
+                user_id=UserId("01J00000000000000000000092"),
+                full_name="Faadumo Cali",
+                phone=PhoneNumber("+252615222333"),
+                clock=self.clock,
+            )
+        )
+        found = await self.self_service.driver_lookup_parent_by_phone(
+            self.driver_principal, phone="0615222333", uow=self.uow
+        )
+        self.assertTrue(found.found)
+        self.assertEqual(found.parent_id, str(par_id))
 
 
 if __name__ == "__main__":

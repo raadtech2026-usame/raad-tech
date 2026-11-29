@@ -23,6 +23,7 @@ from raad.modules.iam.domain.value_objects import (
     RefreshTokenId,
     UserId,
     UserStatus,
+    normalize_phone_identifier,
 )
 from raad.modules.iam.infra.models import RefreshTokenModel, UserModel
 
@@ -92,14 +93,22 @@ def model_to_user(model: UserModel) -> User:
     docstring). `created_at`/`updated_at`/`last_login_at` get the identical treatment
     preemptively — no call site compares them against `Clock.now()` today, but leaving them
     naive would silently reintroduce this exact bug the moment one did."""
+    raw_id = model.id.strip()
+    raw_org_id = model.organization_id.strip() if model.organization_id else None
+    raw_email = model.email.strip() if model.email else None
+    normalized_phone = (
+        (normalize_phone_identifier(model.phone) or model.phone.strip())
+        if model.phone and model.phone.strip()
+        else None
+    )
     return User(
-        id=UserId(model.id),
+        id=UserId(raw_id),
         organization_id=(
-            OrganizationId(model.organization_id) if model.organization_id else None
+            OrganizationId(raw_org_id) if raw_org_id else None
         ),
-        role=Role(model.role.upper()),
-        email=Email(model.email) if model.email else None,
-        phone=PhoneNumber(model.phone) if model.phone else None,
+        role=Role(model.role.strip().upper()),
+        email=Email(raw_email) if raw_email else None,
+        phone=PhoneNumber(normalized_phone) if normalized_phone else None,
         full_name=model.full_name,
         status=UserStatus(model.status),
         created_at=_aware_utc(model.created_at),
@@ -130,8 +139,8 @@ def refresh_token_to_model(
 
 def model_to_refresh_token(model: RefreshTokenModel) -> RefreshToken:
     return RefreshToken(
-        id=RefreshTokenId(model.id),
-        user_id=UserId(model.user_id),
+        id=RefreshTokenId(model.id.strip()),
+        user_id=UserId(model.user_id.strip()),
         token_hash=model.token_hash,
         issued_at=_aware_utc(model.issued_at),
         expires_at=_aware_utc(model.expires_at),

@@ -35,6 +35,7 @@ from raad.modules.transport_ops.application.incident_services import (
     IncidentApplicationService,
     RecordIncidentCommand,
 )
+from raad.modules.transport_ops.application.import_services import normalize_somali_phone
 from raad.modules.transport_ops.application.operations_services import (
     DailyOperationsApplicationService,
 )
@@ -467,10 +468,32 @@ class SelfServiceApplicationService:
 
             target_date = scheduled_date or self._today()
 
-            # Resolve vehicle_id
+            # Resolve vehicle_id: prefer the driver's own assigned bus(es) first
+            allowed_vehicle_ids = sorted(await self._driver_vehicle_ids(uow, driver))
             resolved_vehicle_id: str | None = vehicle_id
-            assignments = await uow.student_assignments.list_all()
+            if resolved_vehicle_id and allowed_vehicle_ids and resolved_vehicle_id not in allowed_vehicle_ids:
+                raise AuthorizationError(
+                    "Driver may only create trips on buses they are assigned to."
+                )
+            if not resolved_vehicle_id and allowed_vehicle_ids:
+                if len(allowed_vehicle_ids) == 1:
+                    resolved_vehicle_id = allowed_vehicle_ids[0]
+                else:
+                    route_to_vehicle = await self._routes_for_vehicles(
+                        uow,
+                        set(allowed_vehicle_ids),
+                        driver=driver,
+                        assignments=await uow.student_assignments.list_active_for_vehicles(
+                            [VehicleId(v) for v in allowed_vehicle_ids]
+                        ),
+                        today=target_date,
+                    )
+                    resolved_vehicle_id = route_to_vehicle.get(
+                        str(route.id), allowed_vehicle_ids[0]
+                    )
+
             if not resolved_vehicle_id:
+                assignments = await uow.student_assignments.list_all()
                 existing_trips = await uow.trips.list_between(
                     target_date - timedelta(days=7), target_date + timedelta(days=7)
                 )
@@ -1425,7 +1448,12 @@ class SelfServiceApplicationService:
     async def driver_lookup_parent_by_phone(
         self, principal: Principal, *, phone: str, uow: TransportOpsUnitOfWork
     ) -> DriverParentLookupDTO:
-        normalized = str(PhoneNumber(phone.strip()))
+        normalized_str, err = normalize_somali_phone(phone)
+        if err:
+            raise ValidationError(err, details={"field": "phone"})
+        if not normalized_str:
+            raise ValidationError("Phone number is required.", details={"field": "phone"})
+        normalized = str(PhoneNumber(normalized_str))
         async with uow:
             await self._driver(uow, principal)
             parent = await uow.parents.get_by_phone(normalized)
@@ -1523,7 +1551,24 @@ class SelfServiceApplicationService:
             )
 
         id_gen = UlidGenerator()
-        clean_phone = str(PhoneNumber(parent_phone.strip())) if parent_phone and parent_phone.strip() else None
+        clean_phone: str | None = None
+        if parent_phone and parent_phone.strip():
+            norm_phone, phone_err = normalize_somali_phone(parent_phone)
+            if phone_err:
+                raise ValidationError(phone_err, details={"field": "parent_phone"})
+            clean_phone = str(PhoneNumber(norm_phone)) if norm_phone else None
+        clean_alt_phone: str | None = None
+        if parent_alternate_phone and parent_alternate_phone.strip():
+            norm_alt, alt_err = normalize_somali_phone(parent_alternate_phone)
+            if alt_err:
+                raise ValidationError(alt_err, details={"field": "parent_alternate_phone"})
+            clean_alt_phone = str(PhoneNumber(norm_alt)) if norm_alt else None
+        clean_emerg_phone: str | None = None
+        if parent_emergency_contact_phone and parent_emergency_contact_phone.strip():
+            norm_emerg, emerg_err = normalize_somali_phone(parent_emergency_contact_phone)
+            if emerg_err:
+                raise ValidationError(emerg_err, details={"field": "parent_emergency_contact_phone"})
+            clean_emerg_phone = str(PhoneNumber(norm_emerg)) if norm_emerg else None
         clean_email = parent_email.strip() if parent_email and parent_email.strip() else None
 
         # Pre-check driver + existing parent before provisioning IAM user so we don't orphan a user.
@@ -1587,15 +1632,15 @@ class SelfServiceApplicationService:
                     full_name=parent_full_name.strip(),  # type: ignore[union-attr]
                     phone=PhoneNumber(clean_phone) if clean_phone else None,
                     alternate_phone=(
-                        PhoneNumber(parent_alternate_phone.strip())
-                        if parent_alternate_phone and parent_alternate_phone.strip()
+                        PhoneNumber(clean_alt_phone)
+                        if clean_alt_phone
                         else None
                     ),
                     address=parent_address,
                     emergency_contact_name=parent_emergency_contact_name,
                     emergency_contact_phone=(
-                        PhoneNumber(parent_emergency_contact_phone.strip())
-                        if parent_emergency_contact_phone and parent_emergency_contact_phone.strip()
+                        PhoneNumber(clean_emerg_phone)
+                        if clean_emerg_phone
                         else None
                     ),
                     notes=parent_notes,

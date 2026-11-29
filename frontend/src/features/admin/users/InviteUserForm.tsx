@@ -11,6 +11,7 @@ import { Select } from "../../../shared/components/Select/Select";
 import { useToast } from "../../../shared/components/Toast/toastStore";
 import { ApiError, type Role } from "../../../shared/api/types";
 import { getRoleDisplay } from "../../../shared/auth/roleDisplay";
+import { useAuthStore } from "../../../shared/stores/authStore";
 import { ASSIGNABLE_ROLES, inviteUser, isOrgScopedRole, listOrganizationsForPicker } from "./api";
 import styles from "./InviteUserForm.module.css";
 
@@ -105,6 +106,12 @@ export interface InviteUserFormProps {
  * doesn't re-narrow the role list, since the backend doesn't either.
  */
 export function InviteUserForm({ open, onClose }: InviteUserFormProps) {
+  const principal = useAuthStore((s) => s.principal);
+  const isOrgAdmin = principal?.role === "org_admin";
+  const ownOrganizationId = isOrgAdmin ? (principal?.organizationId ?? null) : null;
+  const assignableRoles = isOrgAdmin
+    ? ASSIGNABLE_ROLES.filter((value) => isOrgScopedRole(value))
+    : ASSIGNABLE_ROLES;
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -116,16 +123,17 @@ export function InviteUserForm({ open, onClose }: InviteUserFormProps) {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: DEFAULT_VALUES,
+    defaultValues: { ...DEFAULT_VALUES, organizationId: ownOrganizationId ?? "" },
   });
 
   const role = watch("role");
   const orgScoped = role !== "" && isOrgScopedRole(role as Role);
+  const showOrganizationPicker = !ownOrganizationId && orgScoped;
 
   const organizationsQuery = useQuery({
     queryKey: ["organizations", "invite-picker"],
     queryFn: () => listOrganizationsForPicker(""),
-    enabled: open && orgScoped,
+    enabled: open && showOrganizationPicker,
     staleTime: 60_000,
   });
 
@@ -136,14 +144,16 @@ export function InviteUserForm({ open, onClose }: InviteUserFormProps) {
         role: values.role as Role,
         email: values.email || null,
         phone: values.phone || null,
-        organizationId: isOrgScopedRole(values.role as Role) ? values.organizationId : null,
+        organizationId: isOrgScopedRole(values.role as Role)
+          ? (ownOrganizationId ?? values.organizationId)
+          : null,
       }),
     onSuccess: (user) => {
       // Matches every other feature's mutation convention (roadmap §3.2): invalidate the exact
       // query key affected, not a blanket `invalidateQueries()`.
       queryClient.invalidateQueries({ queryKey: ["users", "list"] });
       toast.success("User invited", `${user.fullName} has been added.`);
-      reset(DEFAULT_VALUES);
+      reset({ ...DEFAULT_VALUES, organizationId: ownOrganizationId ?? "" });
       onClose();
     },
     onError: (error) => {
@@ -156,12 +166,18 @@ export function InviteUserForm({ open, onClose }: InviteUserFormProps) {
     if (mutation.isPending) {
       return;
     }
-    reset(DEFAULT_VALUES);
+    reset({ ...DEFAULT_VALUES, organizationId: ownOrganizationId ?? "" });
     mutation.reset();
     onClose();
   }
 
-  const onValid = handleSubmit((values) => mutation.mutate(values));
+  const onValid = handleSubmit((values) => {
+    if (ownOrganizationId && isOrgScopedRole(values.role as Role) && !values.organizationId) {
+      mutation.mutate({ ...values, organizationId: ownOrganizationId });
+      return;
+    }
+    mutation.mutate(values);
+  });
   const organizationOptions = organizationsQuery.data ?? [];
   const organizationError =
     errors.organizationId?.message ?? (organizationsQuery.isError ? "Could not load organizations." : undefined);
@@ -194,7 +210,7 @@ export function InviteUserForm({ open, onClose }: InviteUserFormProps) {
         <FormField label="Role" error={errors.role?.message}>
           <Select {...register("role")} aria-label="Role">
             <option value="">Select a role</option>
-            {ASSIGNABLE_ROLES.map((value) => (
+            {assignableRoles.map((value) => (
               <option key={value} value={value}>
                 {getRoleDisplay(value).label}
               </option>
@@ -202,7 +218,7 @@ export function InviteUserForm({ open, onClose }: InviteUserFormProps) {
           </Select>
         </FormField>
 
-        {orgScoped && (
+        {showOrganizationPicker && (
           <FormField label="Organization" error={organizationError}>
             <Select
               {...register("organizationId")}

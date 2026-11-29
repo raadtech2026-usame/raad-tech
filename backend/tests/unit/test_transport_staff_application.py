@@ -146,10 +146,14 @@ class FakeUow(TransportOpsUnitOfWork):
 class FakeProvisioning(UserProvisioningPort):
     def __init__(self) -> None:
         self.calls: list[dict] = []
+        self.profile_updates: list[dict] = []
 
     async def create_user_with_temporary_password(self, **kwargs) -> tuple[str, str]:
         self.calls.append(kwargs)
         return "01J8Z3K9G6X8YV5T4N2R7QW3US", "temp-pass"
+
+    async def update_user_profile(self, **kwargs) -> None:
+        self.profile_updates.append(kwargs)
 
 
 class FakeVehicles(VehicleDirectoryPort):
@@ -356,6 +360,28 @@ class DriverAccessTests(StaffServiceTestCase):
                 uow=self.uow,
             )
         self.assertEqual(self.provisioning.calls, [])
+
+    async def test_updating_staff_name_and_phone_syncs_linked_driver_user(self) -> None:
+        dto = await self.register(phone="+252611234567")
+        await self.service.grant_driver_access(
+            GrantDriverAccessCommand(
+                staff_id=dto.id, license_no="DL-1", email=None, phone=None, actor=admin()
+            ),
+            uow=self.uow,
+        )
+        await self.service.update_staff(
+            UpdateTransportStaffCommand(
+                staff_id=dto.id,
+                changes={"full_name": "Asad Cali", "phone": "+252615888777"},
+                actor=admin(),
+            ),
+            uow=self.uow,
+        )
+        self.assertEqual(len(self.provisioning.profile_updates), 1)
+        update_call = self.provisioning.profile_updates[0]
+        self.assertEqual(update_call["full_name"], "Asad Cali")
+        self.assertEqual(update_call["phone"], "+252615888777")
+        self.assertTrue(update_call["update_phone"])
 
 
 class CrewAssignmentTests(StaffServiceTestCase):

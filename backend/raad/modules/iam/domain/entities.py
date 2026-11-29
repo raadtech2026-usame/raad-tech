@@ -356,6 +356,31 @@ class User(_AggregateRoot):
             )
         )
 
+    def update_contact_details(
+        self,
+        *,
+        full_name: str | None = None,
+        phone: PhoneNumber | None = None,
+        update_phone: bool = False,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> bool:
+        """Keeps a linked user's display name and phone aligned when staff profile edits occur."""
+        changed = False
+        if full_name is not None:
+            cleaned_name = full_name.strip()
+            if cleaned_name and cleaned_name != self.full_name:
+                self.full_name = cleaned_name
+                changed = True
+        if update_phone and (phone is not None or self.email is not None):
+            if phone != self.phone:
+                self.phone = phone
+                changed = True
+        if changed:
+            self.updated_at = clock.now()
+            _ = actor_id
+        return changed
+
 
 class RefreshToken(_AggregateRoot):
     """One issued refresh token (Database Design §4.5). `token_hash` is the hash of the actual

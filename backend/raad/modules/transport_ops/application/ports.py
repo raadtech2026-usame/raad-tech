@@ -118,6 +118,18 @@ class UserProvisioningPort(ABC):
     ) -> tuple[str, str]:
         raise NotImplementedError
 
+    async def update_user_profile(
+        self,
+        *,
+        user_id: str,
+        full_name: str | None = None,
+        phone: str | None = None,
+        update_phone: bool = False,
+        actor: Principal | None = None,
+    ) -> None:
+        """Optional hook to keep linked `iam.User` display name/phone synced with staff."""
+        return None
+
 
 
 class StudentBillingPort(ABC):

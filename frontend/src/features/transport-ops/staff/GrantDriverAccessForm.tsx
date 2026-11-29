@@ -75,6 +75,7 @@ export function GrantDriverAccessForm({ open, onClose, staff }: GrantDriverAcces
     onSuccess: (granted) => {
       queryClient.invalidateQueries({ queryKey: ["transport-staff"] });
       queryClient.invalidateQueries({ queryKey: ["drivers", "list"] });
+      queryClient.invalidateQueries({ queryKey: ["users"] });
       setResult(granted);
     },
     onError: (error) => {

@@ -73,9 +73,12 @@ export async function getMe(): Promise<Principal> {
 /** `POST /auth/change-password` (ADR-0017) — self-service only, identified by the bearer
  * token. Clears `is_password_change_required` server-side; the caller (`ChangePasswordRequiredPage`)
  * is responsible for reflecting that locally via `authStore.clearPasswordChangeRequired`. */
-export async function changePassword(newPassword: string): Promise<void> {
+export async function changePassword(newPassword: string, currentPassword?: string): Promise<void> {
   await apiRequest<unknown>("/auth/change-password", {
     method: "POST",
-    body: { new_password: newPassword },
+    body: {
+      new_password: newPassword,
+      ...(currentPassword ? { current_password: currentPassword } : {}),
+    },
   });
 }

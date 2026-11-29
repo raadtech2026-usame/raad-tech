@@ -96,9 +96,14 @@ function formatDateTime(iso: string): string {
  * `founder`/`regional_manager`/`support_staff` have read.
  */
 export function UsersPage() {
-  usePageHeader("Users & Roles", "Platform accounts, roles, and status across every organization");
-
   const principal = useAuthStore((s) => s.principal);
+  const isOrgAdmin = principal?.role === "org_admin";
+  usePageHeader(
+    "Users & Roles",
+    isOrgAdmin
+      ? "Accounts, roles, and status in your organization"
+      : "Platform accounts, roles, and status across every organization",
+  );
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -270,7 +275,7 @@ export function UsersPage() {
   // `iam.users.create`/`iam.users.update`; every management action (invite, status, MFA) is
   // hidden for anyone else, exactly mirroring `OrganizationsPage`'s identical `canCreate`
   // precedent. The backend's own `require_permission` remains the real, unbypassable gate.
-  const canManage = principal?.role === "founder";
+  const canManage = principal?.role === "founder" || principal?.role === "org_admin";
   // `iam.users.reset_password` (ADR-0017 Amendment migration `b8e2f4a91c67`) is granted more
   // widely than `iam.users.update` — founder, regional_manager, and support_staff, matching an
   // existing grant shape rather than a new access-control decision (see that migration's own
@@ -290,7 +295,11 @@ export function UsersPage() {
             onSelect={(id) => setFilter("status", id === "all" ? null : id)}
           />
           <FilterChips
-            options={ROLE_FILTERS}
+            options={
+              isOrgAdmin
+                ? ROLE_FILTERS.filter((r) => ["all", "org_admin", "driver", "parent"].includes(r.id))
+                : ROLE_FILTERS
+            }
             activeId={activeRoleFilter}
             onSelect={(id) => setFilter("role", id === "all" ? null : id)}
           />
@@ -346,6 +355,11 @@ export function UsersPage() {
               />
             }
           />
+          {total > rows.length && (
+            <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", marginBottom: "var(--space-2)" }}>
+              Showing {(page - 1) * pageSize + 1}–{(page - 1) * pageSize + rows.length} of {total} users. Filter by role, search by name/phone, or use pagination below.
+            </div>
+          )}
           <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} />
         </>
       )}

@@ -133,6 +133,7 @@ export function CreateDriverForm({ open, onClose }: CreateDriverFormProps) {
       }),
     onSuccess: (registered, values) => {
       queryClient.invalidateQueries({ queryKey: ["drivers", "list"] });
+      queryClient.invalidateQueries({ queryKey: ["users"] });
       setResult(registered);
       setRegisteredName(values.fullName);
     },

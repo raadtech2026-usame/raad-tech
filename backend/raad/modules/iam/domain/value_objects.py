@@ -16,6 +16,37 @@ from raad.core.errors.exceptions import DomainError
 
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _E164_PATTERN = re.compile(r"^\+[1-9]\d{1,14}$")
+_PHONE_CLEAN_RE = re.compile(r"[\s\-\.\(\)]")
+
+
+def normalize_phone_identifier(raw: str | None) -> str | None:
+    """Normalizes spaced E.164 and Somali local/unprefixed phone numbers to E.164 (`+252...`).
+
+    Returns `None` when the input is empty or cannot form a valid E.164 number.
+    """
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    cleaned = _PHONE_CLEAN_RE.sub("", stripped)
+    if cleaned.startswith("+"):
+        if cleaned.startswith("+252") and len(cleaned) >= 5:
+            national = cleaned[4:]
+            if national.isdigit() and len(national) in (8, 9):
+                return f"+252{national}"
+        return cleaned if _E164_PATTERN.match(cleaned) else None
+    if cleaned.startswith("00252"):
+        national = cleaned[5:]
+    elif cleaned.startswith("252") and len(cleaned) >= 11:
+        national = cleaned[3:]
+    elif cleaned.startswith("0"):
+        national = cleaned.lstrip("0")
+    else:
+        national = cleaned
+    if national.isdigit() and len(national) in (8, 9):
+        return f"+252{national}"
+    return None
 
 # Crockford Base32 (excludes I, L, O, U), 26 chars — Database Design §1: primary keys are
 # ULID, `CHAR(26)`. Matches the alphabet `core.ids.generator.UlidGenerator` encodes with.

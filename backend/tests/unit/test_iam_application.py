@@ -51,6 +51,7 @@ from raad.modules.iam.application.commands import (
     RefreshAccessTokenCommand,
     ResetPasswordToTemporaryCommand,
     RevokeSessionCommand,
+    UpdateLinkedUserProfileCommand,
 )
 from raad.modules.iam.application.ports import IamUnitOfWork, SessionCapPort
 from raad.modules.iam.application.queries import (
@@ -67,6 +68,7 @@ from raad.modules.iam.domain.entities import RefreshToken, User
 from raad.modules.iam.domain.repositories import RefreshTokenRepository, UserRepository
 from raad.modules.iam.domain.value_objects import (
     Email,
+    OrganizationId,
     PhoneNumber,
     RefreshTokenId,
     UserId,
@@ -1791,6 +1793,68 @@ class ResetPasswordToTemporaryTests(unittest.IsolatedAsyncioTestCase):
         )
         event_types = [e.event_type for e in uow.recorded_events]
         self.assertEqual(event_types, ["UserTemporaryPasswordSet", "RefreshTokenRevoked"])
+
+
+class DriverLoginPhoneAndProfileSyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_login_accepts_local_and_spaced_somali_phone_formats(self) -> None:
+        clock = FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc))
+        auth_service, auth_uow, hasher = make_auth_service(clock)
+        driver_user = User(
+            id=UserId("01J8Z3K9G6X8YV5T4N2R7QW3D1"),
+            organization_id=OrganizationId(VALID_ORG_ULID),
+            role=Role.DRIVER,
+            email=None,
+            phone=PhoneNumber("+252615123456"),
+            full_name="Asad Cali",
+            status=UserStatus.ACTIVE,
+            created_at=clock.now(),
+            updated_at=clock.now(),
+            password_hash=hasher.hash("driver-secret-pw"),
+        )
+        auth_uow.users.add(driver_user)
+        for identifier in ("0615123456", "615123456", "252615123456", "+252 615 123 456"):
+            res = await auth_service.login(
+                LoginCommand(email=None, phone=identifier, plain_password="driver-secret-pw"),
+                uow=auth_uow,
+            )
+            self.assertEqual(res.user.id, str(driver_user.id))
+
+    async def test_login_malformed_identifier_raises_authentication_error(self) -> None:
+        clock = FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc))
+        auth_service, uow, _hasher = make_auth_service(clock)
+        with self.assertRaises(AuthenticationError):
+            await auth_service.login(
+                LoginCommand(email="not-an-email", phone=None, plain_password="anything"),
+                uow=uow,
+            )
+
+    async def test_update_linked_profile_syncs_name_and_phone(self) -> None:
+        user_service, uow = make_user_service()
+        created_dto, _pw = await user_service.create_user_with_temporary_password(
+            CreateUserWithTemporaryPasswordCommand(
+                organization_id=VALID_ORG_ULID,
+                role=Role.DRIVER,
+                email=None,
+                phone="+252615000001",
+                full_name="Old Name",
+                actor=make_actor(),
+            ),
+            uow=uow,
+        )
+        updated = await user_service.update_linked_profile(
+            UpdateLinkedUserProfileCommand(
+                user_id=created_dto.id,
+                full_name="Asad Maxamed",
+                phone="0615999888",
+                update_phone=True,
+                actor=make_actor(),
+            ),
+            uow=uow,
+        )
+        self.assertIsNotNone(updated)
+        assert updated is not None
+        self.assertEqual(updated.full_name, "Asad Maxamed")
+        self.assertEqual(updated.phone, "+252615999888")
 
 
 if __name__ == "__main__":

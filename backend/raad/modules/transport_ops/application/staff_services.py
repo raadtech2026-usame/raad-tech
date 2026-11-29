@@ -488,8 +488,22 @@ class TransportStaffApplicationService:
                 )
             staff.update_profile(clock=self._clock, actor_id=command.actor.user_id, **values)
             uow.record_events(staff.pull_domain_events())
+            driver = (
+                await uow.drivers.get_by_staff_id(staff.id)
+                if ("full_name" in values or "phone" in values)
+                else None
+            )
             await uow.commit()
-            return await self._staff_dto(uow, staff)
+            dto = await self._staff_dto(uow, staff)
+        if driver is not None:
+            await self._user_provisioning.update_user_profile(
+                user_id=str(driver.user_id),
+                full_name=staff.full_name if "full_name" in values else None,
+                phone=_str_or_none(staff.phone),
+                update_phone="phone" in values,
+                actor=command.actor,
+            )
+        return dto
 
     async def change_status(
         self, command: ChangeTransportStaffStatusCommand, *, uow: TransportOpsUnitOfWork

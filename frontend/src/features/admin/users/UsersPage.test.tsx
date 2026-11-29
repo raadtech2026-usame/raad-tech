@@ -198,4 +198,34 @@ describe("UsersPage", () => {
     expect(within(dialog).getByRole("button", { name: "Reset password" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
   });
+
+  it("lets org_admin view organization users, invite users without querying /organizations, and toggle status", async () => {
+    useAuthStore.setState({
+      principal: {
+        userId: "u-org",
+        role: "org_admin",
+        organizationId: "01ARZ3NDEKTSV4RRFFQ69G5FBW",
+        regionIds: [],
+      },
+    });
+    const driverUser: api.User = {
+      ...USER,
+      id: "01ARZ3NDEKTSV4RRFFQ69G5DRV",
+      role: "driver",
+      email: null,
+      phone: "+252615123456",
+      fullName: "Asad Cali",
+    };
+    vi.mocked(api.listUsers).mockResolvedValue(pageOf([driverUser], 1));
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("Asad Cali")).toBeInTheDocument());
+    expect(api.listOrganizationsForPicker).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Invite user/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Asad Cali"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Disable" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
+  });
 });

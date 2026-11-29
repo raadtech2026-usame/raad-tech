@@ -52,7 +52,7 @@ export function LoginPage() {
     setFailure(null);
     submit();
     try {
-      await login(identifier, password);
+      await login(identifier.trim(), password);
     } catch (error) {
       const described = describeLoginFailure(error);
       setFailure(described);

@@ -86,6 +86,15 @@ class DisableMfaCommand:
 
 
 @dataclass(frozen=True)
+class UpdateLinkedUserProfileCommand:
+    user_id: str
+    full_name: str | None = None
+    phone: str | None = None
+    update_phone: bool = False
+    actor: Principal | None = None
+
+
+@dataclass(frozen=True)
 class LoginCommand:
     email: str | None
     phone: str | None

@@ -25,6 +25,7 @@ from raad.core.errors.exceptions import (
     AccountLockedError,
     AuthenticationError,
     AuthorizationError,
+    DomainError,
     NotFoundError,
     ValidationError,
 )
@@ -54,6 +55,7 @@ from raad.modules.iam.application.commands import (
     ResetPasswordToTemporaryCommand,
     RevokeRolePermissionCommand,
     RevokeSessionCommand,
+    UpdateLinkedUserProfileCommand,
 )
 from raad.modules.iam.application.ports import IamUnitOfWork, SessionCapPort
 from raad.modules.iam.application.queries import (
@@ -89,6 +91,7 @@ from raad.modules.iam.domain.value_objects import (
     RefreshTokenId,
     UserId,
     UserStatus,
+    normalize_phone_identifier,
 )
 
 # ADR-0023: MeApplicationService composes transport_ops's own application-layer services only
@@ -390,6 +393,38 @@ class UserApplicationService:
             user.disable_mfa(clock=self._clock, actor_id=command.actor.user_id)
             uow.record_events(user.pull_domain_events())
             await uow.commit()
+            return user_to_dto(user)
+
+    async def update_linked_profile(
+        self, command: UpdateLinkedUserProfileCommand, *, uow: IamUnitOfWork
+    ) -> UserDTO | None:
+        """Synchronizes a linked user's display name and phone (for example, when a driver's
+        staff profile is updated) without changing role or scope."""
+        async with uow:
+            user = await uow.users.get(UserId(command.user_id))
+            if user is None:
+                return None
+            new_phone: PhoneNumber | None = None
+            if command.update_phone and command.phone:
+                normalized = normalize_phone_identifier(command.phone)
+                if normalized is not None:
+                    new_phone = PhoneNumber(normalized)
+                    if user.phone is None or new_phone != user.phone:
+                        existing = await uow.users.get_by_phone(new_phone)
+                        if existing is not None and existing.id != user.id:
+                            new_phone = user.phone
+                else:
+                    new_phone = user.phone
+            changed = user.update_contact_details(
+                full_name=command.full_name,
+                phone=new_phone,
+                update_phone=command.update_phone,
+                clock=self._clock,
+                actor_id=command.actor.user_id if command.actor else None,
+            )
+            if changed:
+                uow.record_events(user.pull_domain_events())
+                await uow.commit()
             return user_to_dto(user)
 
     async def get_user_by_id(
@@ -710,11 +745,20 @@ class AuthApplicationService:
         uow: IamUnitOfWork, email: str | None, phone: str | None
     ) -> User | None:
         if email:
-            user = await uow.users.get_by_email(Email(email))
+            try:
+                user = await uow.users.get_by_email(Email(email))
+            except DomainError:
+                return None
             if user is not None:
                 return user
         if phone:
-            return await uow.users.get_by_phone(PhoneNumber(phone))
+            normalized_phone = normalize_phone_identifier(phone)
+            if normalized_phone is None:
+                return None
+            try:
+                return await uow.users.get_by_phone(PhoneNumber(normalized_phone))
+            except DomainError:
+                return None
         return None
 
 

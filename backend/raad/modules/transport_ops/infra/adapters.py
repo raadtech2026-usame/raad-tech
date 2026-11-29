@@ -15,7 +15,10 @@ from __future__ import annotations
 from typing import Callable
 
 from raad.core.tenancy.principal import Principal, Role
-from raad.modules.iam.application.commands import CreateUserWithTemporaryPasswordCommand
+from raad.modules.iam.application.commands import (
+    CreateUserWithTemporaryPasswordCommand,
+    UpdateLinkedUserProfileCommand,
+)
 from raad.modules.iam.application.ports import IamUnitOfWork
 from raad.modules.iam.application.services import UserApplicationService
 from raad.modules.transport_ops.application.ports import UserProvisioningPort
@@ -56,3 +59,24 @@ class IamUserProvisioningAdapter(UserProvisioningPort):
             command, uow=uow
         )
         return user_dto.id, temporary_password
+
+    async def update_user_profile(
+        self,
+        *,
+        user_id: str,
+        full_name: str | None = None,
+        phone: str | None = None,
+        update_phone: bool = False,
+        actor: Principal | None = None,
+    ) -> None:
+        uow = self._uow_factory()
+        await self._user_service.update_linked_profile(
+            UpdateLinkedUserProfileCommand(
+                user_id=user_id,
+                full_name=full_name,
+                phone=phone,
+                update_phone=update_phone,
+                actor=actor,
+            ),
+            uow=uow,
+        )
