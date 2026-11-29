@@ -124,6 +124,7 @@ export function UsersPage() {
   } = usePaginatedQuery({
     queryKey: ["users", "list"],
     fetcher: listUsers,
+    pageSize: 100,
     initialSort: { field: "full_name", direction: "asc" },
   });
 
@@ -144,6 +145,7 @@ export function UsersPage() {
   const organizationsLookup = useQuery({
     queryKey: ["organizations", "picker-lookup"],
     queryFn: () => listOrganizationsForPicker(""),
+    enabled: principal?.role !== "org_admin",
     staleTime: 60_000,
   });
 
@@ -296,7 +298,7 @@ export function UsersPage() {
         <div className={styles.toolbarActions}>
           <Input
             icon={<Search size={14} />}
-            placeholder="Search users…"
+            placeholder="Search by name, email, or phone…"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
             aria-label="Search users"

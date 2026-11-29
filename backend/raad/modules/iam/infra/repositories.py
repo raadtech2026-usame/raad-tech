@@ -106,7 +106,7 @@ class SqlAlchemyUserRepository(SqlAlchemyRepositoryBase[UserModel], UserReposito
         "created_at": "created_at",
         "updated_at": "updated_at",
     }
-    searchable_fields = ("full_name", "email")
+    searchable_fields = ("full_name", "email", "phone")
 
     def __init__(
         self, session: AsyncSession, *, scope: TenantRegionScope | None = None
@@ -142,6 +142,22 @@ class SqlAlchemyUserRepository(SqlAlchemyRepositoryBase[UserModel], UserReposito
         already-flagged gap every other module's own `list_all()` carries."""
         rows = await self.list_scoped()
         return [self._track(row) for row in rows]  # type: ignore[misc]
+
+    def _apply_sort(self, statement, sort):
+        from raad.core.errors.exceptions import ValidationError
+
+        order_columns = []
+        for spec in sort:
+            column_name = self.sortable_fields.get(spec.field)
+            if column_name is None:
+                raise ValidationError(
+                    f"Field {spec.field!r} is not sortable on this resource.",
+                    details={"field": spec.field},
+                )
+            column = getattr(self.model, column_name)
+            expr = func.lower(column) if column_name == "full_name" else column
+            order_columns.append(expr.desc() if spec.descending else expr.asc())
+        return statement.order_by(*order_columns) if order_columns else statement
 
     async def list_page(
         self,

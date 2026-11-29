@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -36,6 +36,7 @@ from raad.modules.transport_ops.domain.entities import (
     Driver,
     Parent,
     Route,
+    RouteTimetableEntry,
     Stop,
     Student,
     StudentAssignment,
@@ -51,12 +52,14 @@ from raad.modules.transport_ops.domain.value_objects import (
     ParentId,
     PhoneNumber,
     RouteId,
+    RouteTimetableEntryId,
     StaffAssignmentKind,
     StopId,
     StudentAssignmentId,
     StudentAssignmentStatus,
     StudentId,
     TransportStaffId,
+    TripType,
     UserId,
     VehicleId,
     VehicleStaffAssignmentId,
@@ -208,6 +211,17 @@ class _InMemoryAssignments:
             a
             for a in self.by_id.values()
             if a.status is StudentAssignmentStatus.ACTIVE and a.vehicle_id and str(a.vehicle_id) in wanted
+        ]
+
+    async def list_active_for_route_vehicle(self, route_id, vehicle_id):
+        return [
+            a
+            for a in self.by_id.values()
+            if a.status is StudentAssignmentStatus.ACTIVE
+            and (
+                (a.vehicle_id and str(a.vehicle_id) == str(vehicle_id))
+                or (a.route_id and str(a.route_id) == str(route_id) and a.vehicle_id is None)
+            )
         ]
 
 
@@ -531,6 +545,83 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
         restored = await self.uow.student_assignments.active_assignment_for_student(sib_id)
         self.assertIsNotNone(restored)
         self.assertEqual(str(restored.vehicle_id), BUS_OTHER_ID)
+
+    async def test_driver_sees_students_via_timetable_and_route_only_assignments(self) -> None:
+        # Remove staff assignment so this second driver is linked ONLY via RouteTimetableEntry
+        self.uow.staff_assignments.by_id.clear()
+        self.uow.timetable.add(
+            RouteTimetableEntry.create(
+                id=RouteTimetableEntryId("01J00000000000000000000080"),
+                organization_id=OrganizationId(ORG_ID),
+                route_id=RouteId(ROUTE_ID),
+                vehicle_id=VehicleId(BUS_OWN_ID),
+                trip_type=TripType.MORNING,
+                weekdays=(1, 2, 3, 4, 5, 6, 7),
+                planned_departure=time(7, 0),
+                default_driver_id=DriverId(DRIVER_ID),
+                valid_from=date(2026, 1, 1),
+                valid_until=None,
+                is_active=True,
+                clock=self.clock,
+            )
+        )
+        # Student 1 assigned directly to BUS_OWN_ID
+        s1_id = StudentId("01J00000000000000000000081")
+        self.uow.students.add(
+            Student.enroll(
+                id=s1_id,
+                organization_id=OrganizationId(ORG_ID),
+                full_name="Fartuun Axmed",
+                clock=self.clock,
+            )
+        )
+        self.uow.student_assignments.add(
+            StudentAssignment.assign(
+                id=StudentAssignmentId("01J00000000000000000000082"),
+                organization_id=OrganizationId(ORG_ID),
+                student_id=s1_id,
+                student_organization_id=OrganizationId(ORG_ID),
+                route_id=RouteId(ROUTE_ID),
+                route_organization_id=OrganizationId(ORG_ID),
+                pickup_stop_id=StopId(STOP_ID),
+                dropoff_stop_id=StopId(STOP_ID),
+                vehicle_id=VehicleId(BUS_OWN_ID),
+                clock=self.clock,
+            )
+        )
+        # Student 2 assigned to ROUTE_ID only (vehicle_id=None)
+        s2_id = StudentId("01J00000000000000000000083")
+        self.uow.students.add(
+            Student.enroll(
+                id=s2_id,
+                organization_id=OrganizationId(ORG_ID),
+                full_name="Guuleed Xasan",
+                clock=self.clock,
+            )
+        )
+        self.uow.student_assignments.add(
+            StudentAssignment.assign(
+                id=StudentAssignmentId("01J00000000000000000000084"),
+                organization_id=OrganizationId(ORG_ID),
+                student_id=s2_id,
+                student_organization_id=OrganizationId(ORG_ID),
+                route_id=RouteId(ROUTE_ID),
+                route_organization_id=OrganizationId(ORG_ID),
+                pickup_stop_id=StopId(STOP_ID),
+                dropoff_stop_id=StopId(STOP_ID),
+                vehicle_id=None,
+                clock=self.clock,
+            )
+        )
+
+        vehicles = await self.self_service.driver_my_vehicles(self.driver_principal, uow=self.uow)
+        self.assertEqual([v.id for v in vehicles], [BUS_OWN_ID])
+
+        students = await self.self_service.my_students(
+            self.driver_principal, vehicle_id=BUS_OWN_ID, uow=self.uow
+        )
+        self.assertEqual([s["full_name"] for s in students], ["Fartuun Axmed", "Guuleed Xasan"])
+        self.assertTrue(all(s["vehicle_id"] == BUS_OWN_ID for s in students))
 
 
 if __name__ == "__main__":
