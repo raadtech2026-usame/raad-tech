@@ -361,6 +361,43 @@ class StudentFinanceTests(_Base):
 
 
 class VehicleIncomeTests(_Base):
+    async def test_unassigned_collections_fall_back_to_students_current_bus(self) -> None:
+        # Reproduce an invoice whose transport lookup returned no assignment, then restore the
+        # known assignment before the report is read (for example, after the assignment was fixed).
+        self.transport.mapping.clear()
+        invoice = await self._bill(PARENT_A, "20.00")
+        await self._pay(invoice.id, "40.00", on=date(2026, 9, 12))
+        self.transport.mapping.update(
+            {
+                STUDENT_A1: StudentTransportContext(vehicle_id=BUS_1),
+                STUDENT_A2: StudentTransportContext(vehicle_id=BUS_1),
+            }
+        )
+
+        overview = {
+            row.vehicle_id: row
+            for row in await self.school_finance.get_vehicle_financial_overview(
+                start=SEPTEMBER[0], end=SEPTEMBER[1], uow=self.uow
+            )
+        }
+        self.assertEqual(overview[BUS_1].student_income, "40.00")
+        # The invoice's billed/outstanding figures remain historically unassigned; collected cash
+        # is attributed to the now-known bus and no longer counted as Unassigned income.
+        self.assertEqual(overview[None].student_income, "0.00")
+
+        report = await self.parent_finance.get_vehicle_finance_report(
+            BUS_1,
+            start=SEPTEMBER[0],
+            end=SEPTEMBER[1],
+            school_erp_uow=self.uow,
+            transport_ops_uow=self.tuow,
+        )
+        self.assertEqual(report.student_income, "40.00")
+        self.assertEqual({row.full_name: row.amount for row in report.income_by_student}, {
+            "Mohamed": "20.00",
+            "Aisha": "20.00",
+        })
+
     async def test_daily_income_must_name_a_bus(self) -> None:
         with self.assertRaises(DomainError):
             await self._income("25.00", on=date(2026, 9, 3), income_type="daily_vehicle", vehicle=None)

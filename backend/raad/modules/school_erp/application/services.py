@@ -795,8 +795,9 @@ class SchoolErpApplicationService:
         otherwise the calendar month `period`, otherwise all time.
 
         Five grouped queries, one per source, joined in memory on a handful of rows — never one
-        query per vehicle. Student income is keyed by each allocation's frozen vehicle, so a
-        student who later changed buses leaves their earlier money on the earlier bus.
+        query per vehicle. Student income uses each allocation's frozen vehicle; legacy
+        allocations without one fall back to the student's current assignment so a failed or
+        late assignment lookup does not strand collected money in the Unassigned row.
         """
         start, end = self._window(period=period, start=start, end=end)
         async with uow:
@@ -810,11 +811,26 @@ class SchoolErpApplicationService:
             student_income = await uow.parent_payments.student_income_by_vehicle_between(
                 start=start, end=end
             )
+            unassigned_rows = await uow.parent_payments.student_income_rows_between(
+                vehicle_id=None, start=start, end=end
+            )
             manual_income = await uow.income.sum_by_vehicle_and_type_between(
                 start=start, end=end
             )
             expenses = await uow.expenses.sum_by_vehicle_between(start=start, end=end)
 
+        if unassigned_rows:
+            contexts = await self._resolve_transport_contexts(
+                sorted({row.student_id for row in unassigned_rows})
+            )
+            for row in unassigned_rows:
+                context = contexts.get(row.student_id)
+                assigned_vehicle = context.vehicle_id if context else None
+                if assigned_vehicle:
+                    student_income[assigned_vehicle] = (
+                        student_income.get(assigned_vehicle, _ZERO) + row.amount
+                    )
+                    student_income[None] = student_income.get(None, _ZERO) - row.amount
         vehicle_ids: set[str | None] = set(billing) | set(student_income) | set(expenses)
         vehicle_ids |= {vehicle_id for vehicle_id, _ in manual_income}
         rows: list[VehicleFinanceDTO] = []
@@ -2267,6 +2283,9 @@ class ParentFinanceApplicationService:
             student_rows = await school_erp_uow.parent_payments.student_income_rows_between(
                 vehicle_id=vehicle, start=start, end=end
             )
+            unassigned_rows = await school_erp_uow.parent_payments.student_income_rows_between(
+                vehicle_id=None, start=start, end=end
+            )
             incomes = await school_erp_uow.income.list_for_vehicle_between(
                 vehicle_id=vehicle, start=start, end=end
             )
@@ -2274,6 +2293,18 @@ class ParentFinanceApplicationService:
                 vehicle_id=vehicle, start=start, end=end
             )
 
+        # New allocations carry a frozen vehicle. Older allocations can have NULL because
+        # assignment resolution failed or the student was assigned after invoice generation;
+        # use the current transport context only for those missing snapshots.
+        contexts = await self._resolve_transport_contexts(
+            sorted({row.student_id for row in unassigned_rows})
+        )
+        student_rows.extend(
+            row
+            for row in unassigned_rows
+            if (contexts.get(row.student_id) is not None)
+            and contexts[row.student_id].vehicle_id == vehicle_id
+        )
         student_ids = sorted({row.student_id for row in student_rows})
         students = (
             await self._require_student_service().list_students_by_ids(

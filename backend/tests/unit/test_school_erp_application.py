@@ -1304,7 +1304,11 @@ class UnattributedExpenseTests(_Base):
         )
         unassigned = next(r for r in rows if r.vehicle_id is None)
         self.assertEqual(unassigned.expense_amount, "0.00")
-        self.assertEqual(unassigned.net_amount, "50.00")
+        self.assertEqual(unassigned.student_income, "0.00")
+        # The student's current bus is known, so the collected payment is attributed there even
+        # though the original invoice line had no frozen vehicle.
+        assigned = next(r for r in rows if r.vehicle_id == BUS_1)
+        self.assertEqual(assigned.student_income, "50.00")
 
         # It still reduces profit — it is a real cost, just not this pseudo-bus's.
         pnl = await self.service.get_profit_and_loss(
