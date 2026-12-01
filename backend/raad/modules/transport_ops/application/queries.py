@@ -416,6 +416,7 @@ class RouteDTO:
     organization_id: str
     name: str
     status: str
+    vehicle_id: str | None
     created_at: datetime
     updated_at: datetime
     stops: tuple[StopDTO, ...]
@@ -452,6 +453,7 @@ def route_to_dto(route: Route) -> RouteDTO:
         organization_id=str(route.organization_id),
         name=route.name,
         status=route.status.value,
+        vehicle_id=str(route.vehicle_id) if route.vehicle_id is not None else None,
         created_at=route.created_at,
         updated_at=route.updated_at,
         stops=tuple(stop_to_dto(stop) for stop in route.stops),

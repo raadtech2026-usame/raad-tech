@@ -70,6 +70,8 @@ export function DriverTodayPage() {
     queryKey: ["driver", "vehicles"],
     queryFn: listDriverVehicles,
   });
+  const vehicles = vehiclesQuery.data ?? [];
+  const effectiveVehicleId = vehicleId || (vehicles.length === 1 ? vehicles[0].id : undefined);
   const studentsQuery = useQuery({
     queryKey: ["driver", "students"],
     queryFn: () => listDriverStudents(),
@@ -79,8 +81,8 @@ export function DriverTodayPage() {
     queryFn: listMyDriverRosterChanges,
   });
   const routesQuery = useQuery({
-    queryKey: ["driver", "routes"],
-    queryFn: listDriverRoutes,
+    queryKey: ["driver", "routes", effectiveVehicleId],
+    queryFn: () => listDriverRoutes({ vehicleId: effectiveVehicleId }),
     enabled: createOpen,
   });
 
@@ -125,8 +127,8 @@ export function DriverTodayPage() {
   });
 
   const trips = tripsQuery.data ?? [];
-  const vehicles = vehiclesQuery.data ?? [];
   const students = studentsQuery.data ?? [];
+  const driverRoutes = routesQuery.data ?? [];
   const recordedChanges = (changesQuery.data ?? []).length;
   const portalError =
     (tripsQuery.isError ? tripsQuery.error : null) ??
@@ -274,7 +276,11 @@ export function DriverTodayPage() {
           <FormField label="Route *">
             <Select value={routeId} onChange={(e) => setRouteId(e.target.value)}>
               <option value="">Select route...</option>
-              {(routesQuery.data ?? []).map((r) => (
+              {routesQuery.isLoading && <option value="" disabled>Loading assigned routes...</option>}
+              {!routesQuery.isLoading && driverRoutes.length === 0 && (
+                <option value="" disabled>No routes assigned to this bus for this trip.</option>
+              )}
+              {driverRoutes.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name} ({r.stopCount} stops)
                 </option>
@@ -282,14 +288,25 @@ export function DriverTodayPage() {
             </Select>
           </FormField>
           <FormField label="Trip Type *">
-            <Select value={tripType} onChange={(e) => setTripType(e.target.value as "morning" | "afternoon")}>
+            <Select
+              value={tripType}
+              onChange={(e) => {
+                setTripType(e.target.value as "morning" | "afternoon");
+              }}
+            >
               <option value="morning">Morning</option>
               <option value="afternoon">Afternoon</option>
             </Select>
           </FormField>
           {vehicles.length > 1 && (
             <FormField label="Bus *">
-              <Select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>
+              <Select
+                value={vehicleId}
+                onChange={(e) => {
+                  setVehicleId(e.target.value);
+                  setRouteId("");
+                }}
+              >
                 <option value="">Select bus...</option>
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>

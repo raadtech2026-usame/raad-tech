@@ -478,33 +478,20 @@ class SelfServiceApplicationService:
 
             target_date = scheduled_date or self._today()
 
-            # Resolve vehicle_id: prefer the driver's own assigned bus(es) first
+            # A route belongs to one explicit bus. Trip type describes the run and does not
+            # determine which routes are available to that bus.
             allowed_vehicle_ids = sorted(await self._driver_vehicle_ids(uow, driver))
-            resolved_vehicle_id: str | None = vehicle_id
-            if resolved_vehicle_id and allowed_vehicle_ids and resolved_vehicle_id not in allowed_vehicle_ids:
+            route_vehicle_id = str(route.vehicle_id) if route.vehicle_id is not None else None
+            if route_vehicle_id is None:
+                raise ValidationError(
+                    "This route has no bus assigned. Ask the organization admin to assign one."
+                )
+            if vehicle_id and vehicle_id != route_vehicle_id:
+                raise AuthorizationError("This route is assigned to a different bus.")
+            resolved_vehicle_id = vehicle_id or route_vehicle_id
+            if resolved_vehicle_id not in allowed_vehicle_ids:
                 raise AuthorizationError(
                     "Driver may only create trips on buses they are assigned to."
-                )
-            if not resolved_vehicle_id and allowed_vehicle_ids:
-                if len(allowed_vehicle_ids) == 1:
-                    resolved_vehicle_id = allowed_vehicle_ids[0]
-                else:
-                    route_to_vehicle = await self._routes_for_vehicles(
-                        uow,
-                        set(allowed_vehicle_ids),
-                        driver=driver,
-                        assignments=await uow.student_assignments.list_active_for_vehicles(
-                            [VehicleId(v) for v in allowed_vehicle_ids]
-                        ),
-                        today=target_date,
-                    )
-                    resolved_vehicle_id = route_to_vehicle.get(
-                        str(route.id), allowed_vehicle_ids[0]
-                    )
-
-            if not resolved_vehicle_id:
-                raise ValidationError(
-                    "No vehicle assigned to this driver or route. Please contact organization admin."
                 )
 
             trip_id = TripId(UlidGenerator().new_id())
@@ -1134,28 +1121,30 @@ class SelfServiceApplicationService:
             }
 
     async def my_routes(
-        self, principal: Principal, *, uow: TransportOpsUnitOfWork
+        self,
+        principal: Principal,
+        *,
+        vehicle_id: str | None = None,
+        uow: TransportOpsUnitOfWork,
     ) -> list[dict[str, Any]]:
         async with uow:
+            routes = await uow.routes.list_all()
             allowed_route_ids: set[str] | None = None
             if principal.role == Role.DRIVER:
                 driver = await self._driver(uow, principal)
-                vehicle_ids = await self._driver_vehicle_ids(uow, driver)
-                assignments = await uow.student_assignments.list_active_for_vehicles(
-                    [VehicleId(v) for v in vehicle_ids]
-                ) if vehicle_ids else []
-                allowed_route_ids = {str(a.route_id) for a in assignments if a.route_id}
-                timetable = getattr(uow, "timetable", None)
-                if timetable is not None:
-                    allowed_route_ids.update(
-                        str(entry.route_id)
-                        for entry in await timetable.list_all()
-                        if entry.is_active
-                        and entry.default_driver_id == driver.id
-                        and entry.vehicle_id
-                        and str(entry.vehicle_id) in vehicle_ids
+                assigned_vehicle_ids = await self._driver_vehicle_ids(uow, driver)
+                if vehicle_id is not None and vehicle_id not in assigned_vehicle_ids:
+                    raise AuthorizationError(
+                        "Driver may only view routes assigned to their bus."
                     )
-            routes = await uow.routes.list_all()
+                vehicle_ids = {vehicle_id} if vehicle_id else assigned_vehicle_ids
+                allowed_route_ids = {
+                    str(route.id)
+                    for route in routes
+                    if route.vehicle_id is not None
+                    and str(route.vehicle_id) in vehicle_ids
+                    and route.status.value == "active"
+                }
             return [
                 {
                     "id": str(r.id),

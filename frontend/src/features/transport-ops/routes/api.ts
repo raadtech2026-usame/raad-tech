@@ -46,6 +46,7 @@ export interface Route {
   organizationId: string;
   name: string;
   status: RouteStatus;
+  vehicleId?: string | null;
   createdAt: string;
   updatedAt: string;
   stops: Stop[];
@@ -67,6 +68,7 @@ interface RouteWire {
   organization_id: string;
   name: string;
   status: string;
+  vehicle_id?: string | null;
   created_at: string;
   updated_at: string;
   stops: StopWire[];
@@ -86,6 +88,7 @@ function toRoute(wire: RouteWire): Route {
     organizationId: wire.organization_id,
     name: wire.name,
     status: wire.status as RouteStatus,
+    vehicleId: wire.vehicle_id ?? null,
     createdAt: wire.created_at,
     updatedAt: wire.updated_at,
     stops: wire.stops.map(toStop),
@@ -123,6 +126,7 @@ export async function getRoute(id: string): Promise<Route> {
 export interface CreateRouteInput {
   organizationId: string;
   name: string;
+  vehicleId?: string | null;
 }
 
 /** `POST /routes` (`CreateRouteRequest`) exactly: `organization_id`, `name`. Per the seeded RBAC
@@ -135,7 +139,39 @@ export async function createRoute(input: CreateRouteInput): Promise<Route> {
     body: {
       organization_id: input.organizationId,
       name: input.name,
+      vehicle_id: input.vehicleId ?? null,
     },
+  });
+  return toRoute(wire);
+}
+
+export interface RouteVehicleOption {
+  id: string;
+  plateNo: string;
+  label: string | null;
+}
+
+interface RouteVehicleOptionWire {
+  id: string;
+  plate_no: string;
+  label: string | null;
+}
+
+export async function listRouteVehicleOptions(organizationId: string): Promise<RouteVehicleOption[]> {
+  const rows = await apiRequest<RouteVehicleOptionWire[]>(
+    `/routes/vehicle-options?organization_id=${encodeURIComponent(organizationId)}`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    plateNo: row.plate_no,
+    label: row.label,
+  }));
+}
+
+export async function updateRouteVehicle(id: string, vehicleId: string | null): Promise<Route> {
+  const wire = await apiRequest<RouteWire>(`/routes/${id}`, {
+    method: "PATCH",
+    body: { vehicle_id: vehicleId },
   });
   return toRoute(wire);
 }

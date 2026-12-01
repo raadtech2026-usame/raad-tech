@@ -395,6 +395,7 @@ class RouteResponse(BaseModel):
     organization_id: str
     name: str
     status: str
+    vehicle_id: str | None = None
     created_at: datetime
     updated_at: datetime
     stops: list[StopResponse]
@@ -408,9 +409,16 @@ class RouteSummaryResponse(BaseModel):
     trip_count: int = 0
 
 
+class RouteVehicleOptionResponse(BaseModel):
+    id: str
+    plate_no: str
+    label: str | None = None
+
+
 class CreateRouteRequest(BaseModel):
     organization_id: str
     name: str
+    vehicle_id: str | None = None
 
 
 class UpdateRouteRequest(BaseModel):
@@ -422,6 +430,7 @@ class UpdateRouteRequest(BaseModel):
 
     name: str | None = None
     status: str | None = None
+    vehicle_id: str | None = None
 
 
 class AddStopToRouteRequest(BaseModel):

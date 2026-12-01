@@ -17,14 +17,18 @@ import { DetailDrawer } from "../../../shared/components/Drawer/DetailDrawer";
 import { EmptyState } from "../../../shared/components/EmptyState/EmptyState";
 import { Badge } from "../../../shared/components/Badge/Badge";
 import { Button } from "../../../shared/components/Button/Button";
+import { FormField } from "../../../shared/components/FormField/FormField";
 import { Input } from "../../../shared/components/Input/Input";
+import { Select } from "../../../shared/components/Select/Select";
 import { Skeleton } from "../../../shared/components/Skeleton/Skeleton";
 import { CreateRouteForm } from "./CreateRouteForm";
 import { AddStopForm } from "./AddStopForm";
 import {
   getRoute,
   listOrganizationsForPicker,
+  listRouteVehicleOptions,
   listRoutes,
+  updateRouteVehicle,
   updateRouteStatus,
   type Route,
   type RouteStatus,
@@ -32,6 +36,72 @@ import {
 } from "./api";
 import { statusLabel, statusTone } from "./labels";
 import styles from "./RoutesPage.module.css";
+
+function RouteVehicleAssignment({ route, canManage }: { route: Route; canManage: boolean }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [vehicleId, setVehicleId] = useState(route.vehicleId ?? "");
+  const vehiclesQuery = useQuery({
+    queryKey: ["routes", "vehicle-options", route.organizationId],
+    queryFn: () => listRouteVehicleOptions(route.organizationId),
+    staleTime: 60_000,
+  });
+  const mutation = useMutation({
+    mutationFn: () => updateRouteVehicle(route.id, vehicleId || null),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["routes", "list"] });
+      queryClient.invalidateQueries({ queryKey: ["routes", "detail", route.id] });
+      queryClient.invalidateQueries({ queryKey: ["driver", "routes"] });
+      setVehicleId(updated.vehicleId ?? "");
+      toast.success("Bus assignment updated", `${updated.name} is ready for its assigned driver.`);
+    },
+    onError: (error) => {
+      toast.error(
+        "Assignment failed",
+        error instanceof ApiError ? error.message : "Could not assign this route to the bus.",
+      );
+    },
+  });
+
+  useEffect(() => setVehicleId(route.vehicleId ?? ""), [route.id, route.vehicleId]);
+
+  const assignedVehicle = (vehiclesQuery.data ?? []).find((vehicle) => vehicle.id === route.vehicleId);
+  if (!canManage) {
+    return route.vehicleId
+      ? assignedVehicle?.label
+        ? `${assignedVehicle.label} (${assignedVehicle.plateNo})`
+        : assignedVehicle?.plateNo ?? route.vehicleId
+      : "No bus assigned";
+  }
+
+  return (
+    <div style={{ display: "flex", alignItems: "end", gap: 10, maxWidth: 420 }}>
+      <FormField label="Assigned bus">
+        <Select
+          value={vehicleId}
+          onChange={(event) => setVehicleId(event.target.value)}
+          disabled={vehiclesQuery.isLoading || mutation.isPending}
+          aria-label="Route assigned bus"
+        >
+          <option value="">No bus assigned</option>
+          {(vehiclesQuery.data ?? []).map((vehicle) => (
+            <option key={vehicle.id} value={vehicle.id}>
+              {vehicle.label ? `${vehicle.label} (${vehicle.plateNo})` : vehicle.plateNo}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <Button
+        size="sm"
+        loading={mutation.isPending}
+        disabled={vehiclesQuery.isLoading || vehicleId === (route.vehicleId ?? "")}
+        onClick={() => mutation.mutate()}
+      >
+        Save bus
+      </Button>
+    </div>
+  );
+}
 
 const STATUS_FILTERS: FilterChipOption[] = [
   { id: "all", label: "All statuses", tone: "neutral" },
@@ -417,6 +487,10 @@ export function RoutesPage() {
                     {
                       key: "Organization",
                       value: organizationNameById.get(detail.organizationId) ?? detail.organizationId,
+                    },
+                    {
+                      key: "Assigned bus",
+                      value: <RouteVehicleAssignment route={detail} canManage={canManage} />,
                     },
                     { key: "Route ID", value: <MonoText>{detail.id}</MonoText> },
                     { key: "Created", value: formatDate(detail.createdAt) },

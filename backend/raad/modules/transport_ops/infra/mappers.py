@@ -308,6 +308,7 @@ def route_to_model(route: Route, *, existing: RouteModel | None = None) -> Route
     model = existing if existing is not None else RouteModel(id=str(route.id))
     model.organization_id = str(route.organization_id)
     model.name = route.name
+    model.vehicle_id = str(route.vehicle_id) if route.vehicle_id is not None else None
     model.status = route.status.value
     model.created_at = _to_naive_utc(route.created_at)
     model.updated_at = _to_naive_utc(route.updated_at)
@@ -346,6 +347,7 @@ def model_to_route(model: RouteModel) -> Route:
         organization_id=OrganizationId(model.organization_id),
         name=model.name,
         status=RouteStatus(model.status),
+        vehicle_id=VehicleId(model.vehicle_id) if model.vehicle_id else None,
         created_at=model.created_at,
         updated_at=model.updated_at,
         stops=[model_to_stop(row) for row in model.stops],

@@ -375,15 +375,7 @@ def build_container(settings: Settings) -> Container:
         StudentParentApplicationService,
         StudentParentApplicationService(clock=container.resolve(Clock)),
     )
-    # RouteApplicationService needs no TokenService either — always constructible, same
-    # reasoning as the services above.
-    container.bind_singleton(
-        RouteApplicationService,
-        RouteApplicationService(
-            clock=container.resolve(Clock),
-            id_generator=container.resolve(IdGenerator),
-        ),
-    )
+    # RouteApplicationService is bound alongside VehicleSummaryPort in the DB block below.
     # TripApplicationService needs no TokenService either — always constructible, same
     # reasoning as the services above.
     container.bind_singleton(
@@ -903,6 +895,14 @@ def build_container(settings: Settings) -> Container:
             ),
         )
         container.bind_singleton(VehicleSummaryPort, FleetVehicleSummaryAdapter(container))
+        container.bind_singleton(
+            RouteApplicationService,
+            RouteApplicationService(
+                clock=container.resolve(Clock),
+                id_generator=container.resolve(IdGenerator),
+                vehicles=container.resolve(VehicleSummaryPort),
+            ),
+        )
         container.bind_singleton(
             DriverApplicationService,
             DriverApplicationService(

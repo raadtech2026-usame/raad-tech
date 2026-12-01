@@ -284,6 +284,7 @@ from raad.modules.transport_ops.api.schemas import (
     RegisterParentRequest,
     RouteResponse,
     RouteSummaryResponse,
+    RouteVehicleOptionResponse,
     ScheduleTripRequest,
     SetFamilyTransportationRequest,
     SetFamilyTransportationResponse,
@@ -306,6 +307,7 @@ from raad.modules.transport_ops.api.schemas import (
     UpdateStudentStatusRequest,
 )
 from raad.modules.transport_ops.application.commands import (
+    AssignRouteVehicleCommand,
     AddDefaultStaffSetupCommand,
     CancelTripCommand,
     CreateCoverCommand,
@@ -587,6 +589,7 @@ def _route_dto_to_response(route: RouteDTO) -> RouteResponse:
         organization_id=route.organization_id,
         name=route.name,
         status=route.status,
+        vehicle_id=route.vehicle_id,
         created_at=route.created_at,
         updated_at=route.updated_at,
         stops=[_stop_dto_to_response(stop) for stop in route.stops],
@@ -1622,6 +1625,7 @@ async def create_route(
         organization_id=body.organization_id,
         name=body.name,
         actor=principal,
+        vehicle_id=body.vehicle_id,
     )
     route = await route_service.create_route(command, uow=uow)
     return _route_dto_to_response(route)
@@ -1657,6 +1661,32 @@ async def list_routes(
         uow=uow,
     )
     return to_offset_page_response(page, _route_summary_dto_to_response)
+
+
+@routes_router.get(
+    "/vehicle-options",
+    response_model=list[RouteVehicleOptionResponse],
+    summary="List buses available for route assignment",
+)
+async def list_route_vehicle_options(
+    organization_id: str = Query(...),
+    principal: Principal = Depends(
+        require_permission(Permission("transport_ops.routes.read"))
+    ),
+    route_service: RouteApplicationService = Depends(get_route_service),
+) -> list[RouteVehicleOptionResponse]:
+    vehicles = await route_service.list_route_vehicle_options(
+        organization_id=organization_id,
+        actor=principal,
+    )
+    return [
+        RouteVehicleOptionResponse(
+            id=vehicle.id,
+            plate_no=vehicle.plate_no,
+            label=vehicle.label,
+        )
+        for vehicle in vehicles
+    ]
 
 
 @routes_router.get(
@@ -1707,10 +1737,11 @@ async def update_route(
     route_service: RouteApplicationService = Depends(get_route_service),
     uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
 ) -> RouteResponse:
-    if body.name is None and body.status is None:
+    vehicle_id_provided = "vehicle_id" in body.model_fields_set
+    if body.name is None and body.status is None and not vehicle_id_provided:
         raise ValidationError(
-            "At least one of 'name' or 'status' must be provided.",
-            details={"fields": ["name", "status"]},
+            "At least one of 'name', 'status' or 'vehicle_id' must be provided.",
+            details={"fields": ["name", "status", "vehicle_id"]},
         )
 
     route: RouteDTO | None = None
@@ -1736,6 +1767,16 @@ async def update_route(
             raise ValidationError(
                 f"Unsupported status: {body.status!r}", details={"field": "status"}
             )
+
+    if vehicle_id_provided:
+        route = await route_service.assign_route_vehicle(
+            AssignRouteVehicleCommand(
+                route_id=route_id,
+                vehicle_id=body.vehicle_id,
+                actor=principal,
+            ),
+            uow=uow,
+        )
 
     if route is None:
         # Guaranteed not to happen by the "at least one field" guard above — an explicit

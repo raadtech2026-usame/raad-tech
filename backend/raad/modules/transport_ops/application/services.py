@@ -121,6 +121,7 @@ from raad.modules.transport_ops.application.commands import (
     ActivateRouteCommand,
     ActivateStudentCommand,
     AddStopToRouteCommand,
+    AssignRouteVehicleCommand,
     AssignStudentToRouteCommand,
     CancelTripCommand,
     ChangeTripDriverCommand,
@@ -1321,15 +1322,26 @@ class RouteApplicationService:
     add/remove/move stop, and the `GetRouteByIdQuery`/`ListRoutesQuery`/
     `ListStopsForRouteQuery` read paths."""
 
-    def __init__(self, *, clock: Clock, id_generator: IdGenerator) -> None:
+    def __init__(
+        self,
+        *,
+        clock: Clock,
+        id_generator: IdGenerator,
+        vehicles: VehicleSummaryPort | None = None,
+    ) -> None:
         self._clock = clock
         self._id_generator = id_generator
+        self._vehicles = vehicles
 
     async def create_route(
         self, command: CreateRouteCommand, *, uow: TransportOpsUnitOfWork
     ) -> RouteDTO:
         _enforce_own_organization(
             actor=command.actor, organization_id=command.organization_id
+        )
+        await self._ensure_vehicle_in_organization(
+            vehicle_id=command.vehicle_id,
+            organization_id=command.organization_id,
         )
         async with uow:
             await ensure_route_name_available(uow, command.name)
@@ -1338,6 +1350,7 @@ class RouteApplicationService:
                 id=RouteId(self._id_generator.new_id()),
                 organization_id=OrganizationId(command.organization_id),
                 name=command.name,
+                vehicle_id=VehicleId(command.vehicle_id) if command.vehicle_id else None,
                 clock=self._clock,
                 actor_id=command.actor.user_id,
             )
@@ -1345,6 +1358,50 @@ class RouteApplicationService:
             uow.record_events(route.pull_domain_events())
             await uow.commit()
             return route_to_dto(route)
+
+    async def assign_route_vehicle(
+        self, command: AssignRouteVehicleCommand, *, uow: TransportOpsUnitOfWork
+    ) -> RouteDTO:
+        async with uow:
+            route = await self._get_route_or_raise(uow, command.route_id)
+            await self._ensure_vehicle_in_organization(
+                vehicle_id=command.vehicle_id,
+                organization_id=str(route.organization_id),
+            )
+            route.assign_vehicle(
+                VehicleId(command.vehicle_id) if command.vehicle_id else None,
+                clock=self._clock,
+                actor_id=command.actor.user_id,
+            )
+            uow.record_events(route.pull_domain_events())
+            await uow.commit()
+            return route_to_dto(route)
+
+    async def _ensure_vehicle_in_organization(
+        self, *, vehicle_id: str | None, organization_id: str
+    ) -> None:
+        if vehicle_id is None:
+            return
+        if self._vehicles is None:
+            raise ValidationError("Vehicle assignment is unavailable.")
+        found = await self._vehicles.summaries(
+            [vehicle_id], organization_id=organization_id
+        )
+        if vehicle_id not in found:
+            raise ValidationError(
+                "The selected bus does not belong to this organization.",
+                details={"field": "vehicle_id"},
+            )
+
+    async def list_route_vehicle_options(
+        self, *, organization_id: str, actor: Principal
+    ) -> list[VehicleSummary]:
+        _enforce_own_organization(actor=actor, organization_id=organization_id)
+        if self._vehicles is None:
+            return []
+        return await self._vehicles.organization_summaries(
+            organization_id=organization_id
+        )
 
     async def update_route(
         self, command: UpdateRouteCommand, *, uow: TransportOpsUnitOfWork

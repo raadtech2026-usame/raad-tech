@@ -252,6 +252,9 @@ class RouteModel(AuditedTableMixin, Base):
 
     organization_id: Mapped[str] = mapped_column(CHAR(26), nullable=False, index=True)
     name: Mapped[str] = mapped_column(VARCHAR(160), nullable=False)
+    # Cross-module vehicle reference: routes may be assigned to one bus, and each bus may run
+    # several routes. The driver's route list is scoped through this explicit assignment.
+    vehicle_id: Mapped[str | None] = mapped_column(CHAR(26), nullable=True, index=True)
     status: Mapped[str] = mapped_column(
         SqlEnum(*_ROUTE_STATUS_VALUES, name="route_status"),
         nullable=False,

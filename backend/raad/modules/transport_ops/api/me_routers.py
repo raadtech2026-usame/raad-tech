@@ -511,14 +511,21 @@ async def driver_assign_student_stop(
 @me_transport_router.get(
     "/routes",
     response_model=list[DriverRouteOptionResponse],
-    summary="List available routes for driver stop assignment",
+    summary="List routes assigned to the driver's bus",
 )
 async def driver_list_routes(
+    vehicle_id: str | None = Query(
+        None, description="Limit routes to one of the driver's assigned buses"
+    ),
     principal: Principal = Depends(get_current_user),
     service: SelfServiceApplicationService = Depends(get_self_service),
     uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
 ) -> list[DriverRouteOptionResponse]:
-    routes = await service.my_routes(principal, uow=uow)
+    routes = await service.my_routes(
+        principal,
+        vehicle_id=vehicle_id,
+        uow=uow,
+    )
     return [DriverRouteOptionResponse.model_validate(r) for r in routes]
 
 

@@ -281,6 +281,14 @@ class CreateRouteCommand:
     organization_id: str
     name: str
     actor: Principal
+    vehicle_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AssignRouteVehicleCommand:
+    route_id: str
+    vehicle_id: str | None
+    actor: Principal
 
 
 @dataclass(frozen=True)

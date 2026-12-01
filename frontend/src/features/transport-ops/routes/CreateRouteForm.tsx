@@ -12,7 +12,7 @@ import { Select } from "../../../shared/components/Select/Select";
 import { useToast } from "../../../shared/components/Toast/toastStore";
 import { useAuthStore } from "../../../shared/stores/authStore";
 import { ApiError } from "../../../shared/api/types";
-import { createRoute, listOrganizationsForPicker } from "./api";
+import { createRoute, listOrganizationsForPicker, listRouteVehicleOptions } from "./api";
 import styles from "./CreateRouteForm.module.css";
 
 // Matches `transport_ops.domain.value_objects`'s own `_ULID_PATTERN`.
@@ -35,6 +35,7 @@ function buildSchema(requiresOrganizationPicker: boolean) {
             message: "Must be a valid organization ID (26-character ULID)",
           })
       : z.string(),
+    vehicleId: z.string(),
     name: z
       .string()
       .trim()
@@ -45,7 +46,7 @@ function buildSchema(requiresOrganizationPicker: boolean) {
 
 type FormValues = z.infer<ReturnType<typeof buildSchema>>;
 
-const DEFAULT_VALUES: FormValues = { organizationId: "", name: "" };
+const DEFAULT_VALUES: FormValues = { organizationId: "", name: "", vehicleId: "" };
 
 export interface CreateRouteFormProps {
   open: boolean;
@@ -80,10 +81,19 @@ export function CreateRouteForm({ open, onClose }: CreateRouteFormProps) {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: DEFAULT_VALUES,
+  });
+
+  const selectedOrganizationId = ownOrganizationId ?? watch("organizationId");
+  const vehiclesQuery = useQuery({
+    queryKey: ["routes", "vehicle-options", selectedOrganizationId],
+    queryFn: () => listRouteVehicleOptions(selectedOrganizationId),
+    enabled: open && selectedOrganizationId.length > 0,
+    staleTime: 60_000,
   });
 
   const mutation = useMutation({
@@ -91,9 +101,11 @@ export function CreateRouteForm({ open, onClose }: CreateRouteFormProps) {
       createRoute({
         organizationId: ownOrganizationId ?? values.organizationId,
         name: values.name,
+        ...(values.vehicleId ? { vehicleId: values.vehicleId } : {}),
       }),
     onSuccess: (route) => {
       queryClient.invalidateQueries({ queryKey: ["routes", "list"] });
+      queryClient.invalidateQueries({ queryKey: ["driver", "routes"] });
       toast.success("Route created", `${route.name} has been added.`);
       reset(DEFAULT_VALUES);
       onClose();
@@ -154,6 +166,23 @@ export function CreateRouteForm({ open, onClose }: CreateRouteFormProps) {
             </Select>
           </FormField>
         )}
+
+        <FormField label="Assign to bus (optional)">
+          <Select
+            {...register("vehicleId")}
+            disabled={!selectedOrganizationId || vehiclesQuery.isLoading}
+            aria-label="Assign route to bus"
+          >
+            <option value="">
+              {vehiclesQuery.isLoading ? "Loading buses…" : "No bus assigned"}
+            </option>
+            {(vehiclesQuery.data ?? []).map((vehicle) => (
+              <option key={vehicle.id} value={vehicle.id}>
+                {vehicle.label ? `${vehicle.label} (${vehicle.plateNo})` : vehicle.plateNo}
+              </option>
+            ))}
+          </Select>
+        </FormField>
 
         <FormField label="Route name" error={errors.name?.message}>
           <Input placeholder="e.g. Morning Route A" invalid={!!errors.name} {...register("name")} />

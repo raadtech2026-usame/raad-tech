@@ -520,16 +520,20 @@ def route_created(
     route_id: str | None = None,
     organization_id: str,
     name: str,
+    vehicle_id: str | None = None,
     occurred_at: datetime,
     actor_id: str | None,
 ) -> DomainEvent:
+    payload: dict[str, Any] = {"name": name, "actor_id": actor_id}
+    if vehicle_id is not None:
+        payload["vehicle_id"] = vehicle_id
     return _new_event(
         event_type="RouteCreated",
         aggregate_type="Route",
         aggregate_id=route_id,
         org_id=organization_id,
         occurred_at=occurred_at,
-        payload={"name": name, "actor_id": actor_id},
+        payload=payload,
     )
 
 
@@ -548,6 +552,24 @@ def route_details_updated(
         org_id=organization_id,
         occurred_at=occurred_at,
         payload={"name": name, "actor_id": actor_id},
+    )
+
+
+def route_vehicle_assigned(
+    *,
+    route_id: str,
+    organization_id: str,
+    vehicle_id: str | None,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="RouteVehicleAssigned",
+        aggregate_type="Route",
+        aggregate_id=route_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={"vehicle_id": vehicle_id, "actor_id": actor_id},
     )
 
 

@@ -1204,6 +1204,7 @@ class Route(_AggregateRoot):
         status: RouteStatus,
         created_at: datetime,
         updated_at: datetime,
+        vehicle_id: VehicleId | None = None,
         stops: list[Stop] | None = None,
     ) -> None:
         super().__init__()
@@ -1214,6 +1215,7 @@ class Route(_AggregateRoot):
         self.status = status
         self.created_at = created_at
         self.updated_at = updated_at
+        self.vehicle_id = vehicle_id
         self._stops: list[Stop] = list(stops) if stops else []
 
     def __eq__(self, other: object) -> bool:
@@ -1236,6 +1238,7 @@ class Route(_AggregateRoot):
         id: RouteId,
         organization_id: OrganizationId,
         name: str,
+        vehicle_id: VehicleId | None = None,
         clock: Clock,
         actor_id: str | None = None,
     ) -> "Route":
@@ -1249,6 +1252,7 @@ class Route(_AggregateRoot):
             organization_id=organization_id,
             name=name,
             status=RouteStatus.ACTIVE,
+            vehicle_id=vehicle_id,
             created_at=now,
             updated_at=now,
         )
@@ -1257,6 +1261,7 @@ class Route(_AggregateRoot):
                 route_id=str(id),
                 organization_id=str(organization_id),
                 name=name,
+                vehicle_id=str(vehicle_id) if vehicle_id is not None else None,
                 occurred_at=clock.now(),
                 actor_id=actor_id,
             )
@@ -1279,6 +1284,27 @@ class Route(_AggregateRoot):
                 route_id=str(self.id),
                 organization_id=str(self.organization_id),
                 name=name,
+                occurred_at=clock.now(),
+                actor_id=actor_id,
+            )
+        )
+
+    def assign_vehicle(
+        self,
+        vehicle_id: VehicleId | None,
+        *,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        if vehicle_id == self.vehicle_id:
+            return
+        self.vehicle_id = vehicle_id
+        self.updated_at = clock.now()
+        self._record(
+            transport_ops_events.route_vehicle_assigned(
+                route_id=str(self.id),
+                organization_id=str(self.organization_id),
+                vehicle_id=str(vehicle_id) if vehicle_id is not None else None,
                 occurred_at=clock.now(),
                 actor_id=actor_id,
             )

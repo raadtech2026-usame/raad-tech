@@ -135,7 +135,7 @@ export function DriverStudentsPage() {
 
   const routesQuery = useQuery({
     queryKey: ["driver", "routes"],
-    queryFn: listDriverRoutes,
+    queryFn: () => listDriverRoutes(),
     enabled: addOpen || transferOpen || stopStudent !== null,
   });
   const routes = routesQuery.data ?? [];

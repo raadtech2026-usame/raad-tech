@@ -448,10 +448,16 @@ export async function listDriverTransferTargetVehicles(): Promise<MyVehicle[]> {
   return rows.map(toVehicle);
 }
 
-export async function listDriverRoutes(): Promise<DriverRouteOption[]> {
+export async function listDriverRoutes(filters: {
+  vehicleId?: string;
+} = {}): Promise<DriverRouteOption[]> {
+  const params = new URLSearchParams();
+  if (filters.vehicleId) params.set("vehicle_id", filters.vehicleId);
+  const search = params.toString();
+  const query = search ? `?${search}` : "";
   const rows = await apiRequest<
     Array<{ id: string; name: string; stop_count: number; stops?: StopWire[] }>
-  >("/me/routes");
+  >(`/me/routes${query}`);
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
