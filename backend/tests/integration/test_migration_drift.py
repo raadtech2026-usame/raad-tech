@@ -141,7 +141,7 @@ class TestMigrationDrift(unittest.TestCase):
         script_dir = ScriptDirectory.from_config(cfg)
 
         heads = script_dir.get_heads()
-        self.assertEqual(heads, ["a1b2c3d4e5f7"], f"Expected single head 'a1b2c3d4e5f7', got {heads}")
+        self.assertEqual(heads, ["b2c3d4e5f6a8"], f"Expected single head 'b2c3d4e5f6a8', got {heads}")
 
         visited: set[str] = set()
         curr: str | None = heads[0]
@@ -161,6 +161,7 @@ class TestMigrationDrift(unittest.TestCase):
         self.assertIn("e5f6a7b8c9d0", visited)
         self.assertIn("f6a7b8c9d0e1", visited)
         self.assertIn("a1b2c3d4e5f7", visited)
+        self.assertIn("b2c3d4e5f6a8", visited)
 
     def test_clean_upgrade_and_head_verification(self) -> None:
         """Criteria 1, 7, 8, 11: Clean upgrade to head, table creation, RBAC seeding, version check."""
@@ -173,7 +174,7 @@ class TestMigrationDrift(unittest.TestCase):
             # 11. Alembic version reaches head
             rows = asyncio.run(self._query(apg_url, "SELECT version_num FROM alembic_version"))
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["version_num"], "a1b2c3d4e5f7")
+            self.assertEqual(rows[0]["version_num"], "b2c3d4e5f6a8")
 
             # 7. import_batches table created
             ib_exists = asyncio.run(
@@ -393,7 +394,7 @@ class TestMigrationDrift(unittest.TestCase):
             initial_pre_count = pre_grants[0]["cnt"]
             self.assertGreater(initial_pre_count, 0)
 
-            # Downgrade a1b2c3d4e5f7 -> ... -> a1b2c3d4e5f6
+            # Downgrade b2c3d4e5f6a8 -> ... -> a1b2c3d4e5f6
             self._run_alembic(sa_url, command.downgrade, "a1b2c3d4e5f6")
 
             # Verify import_batches & driver_roster_changes are dropped
