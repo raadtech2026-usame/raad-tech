@@ -77,6 +77,7 @@ DOCUMENTED_ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/api/v1/parents", "API Contracts §4.3"),
     ("GET", "/api/v1/routes", "API Contracts §4.3"),
     ("POST", "/api/v1/routes", "API Contracts §4.3"),
+    ("GET", "/api/v1/routes/vehicle-options", "API Contracts §4.3 (organization-scoped route bus options)"),
     ("GET", "/api/v1/routes/{route_id}/stops", "API Contracts §4.3"),
     ("POST", "/api/v1/routes/{route_id}/stops", "API Contracts §4.3"),
     ("GET", "/api/v1/student-assignments", "API Contracts §4.3"),

@@ -122,7 +122,9 @@ Every **Parent-scoped** route runs the `SubscriptionAccessPolicy` guard. On DENY
 | GET/POST | `/students` | Org Admin | |
 | POST | `/students/{id}/status` | Org Admin | body `{status}` → disable/graduate/transfer → **emits CR-1 revocation** |
 | GET/POST | `/parents` | Org Admin | |
-| GET/POST | `/routes` | Org Admin | |
+| GET/POST | `/routes` | Org Admin | `POST` accepts optional `vehicle_id` for direct route-to-bus assignment |
+| PATCH | `/routes/{id}` | Org Admin | update route fields, including `vehicle_id` to assign, reassign, or clear its bus |
+| GET | `/routes/vehicle-options` | Org Admin | organization-scoped bus options for route assignment |
 | GET/POST | `/routes/{id}/stops` | Org Admin | ordered stops |
 | GET/POST | `/student-assignments` | Org Admin | the CR-1 gate record |
 | POST | `/student-assignments/{id}/end` | Org Admin | status→removed/transferred/… → **CR-1 revocation event** |

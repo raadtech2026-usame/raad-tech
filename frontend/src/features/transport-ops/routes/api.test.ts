@@ -21,6 +21,7 @@ const ROUTE_WIRE = {
   organization_id: "01ARZ3NDEKTSV4RRFFQ69G5FBW",
   name: "Morning Route A",
   status: "active",
+  vehicle_id: null,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",
   stops: [STOP_WIRE],
@@ -76,6 +77,7 @@ describe("routes api", () => {
       organizationId: "01ARZ3NDEKTSV4RRFFQ69G5FBW",
       name: "Morning Route A",
       status: "active",
+      vehicleId: null,
       createdAt: "2026-01-01T00:00:00Z",
       updatedAt: "2026-01-02T00:00:00Z",
       stops: [
@@ -98,7 +100,7 @@ describe("routes api", () => {
 
     expect(apiRequest).toHaveBeenCalledWith("/routes", {
       method: "POST",
-      body: { organization_id: "01ARZ3NDEKTSV4RRFFQ69G5FBW", name: "Morning Route A" },
+      body: { organization_id: "01ARZ3NDEKTSV4RRFFQ69G5FBW", name: "Morning Route A", vehicle_id: null },
     });
   });
 
