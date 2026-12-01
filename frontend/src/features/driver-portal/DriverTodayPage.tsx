@@ -127,7 +127,7 @@ export function DriverTodayPage() {
   const trips = tripsQuery.data ?? [];
   const vehicles = vehiclesQuery.data ?? [];
   const students = studentsQuery.data ?? [];
-  const pendingChanges = (changesQuery.data ?? []).filter((c) => c.approvalStatus === "pending").length;
+  const recordedChanges = (changesQuery.data ?? []).length;
   const portalError =
     (tripsQuery.isError ? tripsQuery.error : null) ??
     (vehiclesQuery.isError ? vehiclesQuery.error : null) ??
@@ -202,7 +202,7 @@ export function DriverTodayPage() {
         />
         <StatCard label="Today's Trips" value={String(trips.length)} icon={<CalendarClock size={18} />} />
         <StatCard label="Active Bus Students" value={String(students.length)} icon={<Users size={18} />} />
-        <StatCard label="Pending Admin Reviews" value={String(pendingChanges)} icon={<Users size={18} />} />
+        <StatCard label="Roster Changes Recorded" value={String(recordedChanges)} icon={<Users size={18} />} />
       </div>
 
       <div className={styles.toolbar}>

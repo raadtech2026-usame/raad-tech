@@ -269,7 +269,7 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
                         separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (_, idx) {
                           final item = items[idx];
-                          final color = item.approvalStatus == 'approved'
+                          final color = item.approvalStatus == 'approved' || item.approvalStatus == 'applied'
                               ? RaadColors.green
                               : item.approvalStatus == 'rejected'
                                   ? RaadColors.red
@@ -484,7 +484,7 @@ class _DriverEnrollStudentSheetState
             note: _noteCtrl.text,
           );
       if (mounted) {
-        showNotice(context, 'Ardayga waa lagu daray baska, maamulka ayaana loo diray');
+        showNotice(context, 'Ardayga si toos ah ayaa loogu daray baska; maamulka waa la ogeysiiyay');
         Navigator.pop(context);
         widget.onSaved();
       }
@@ -826,7 +826,9 @@ class _DriverTransferStudentSheetState
   final _noteCtrl = TextEditingController();
   List<DriverTransferCandidate> _results = const [];
   DriverTransferCandidate? _selected;
-  String? _vehicleId;
+  String? _sourceVehicleId;
+  String? _destinationVehicleId;
+  List<Vehicle> _destinationVehicles = const [];
   String? _routeId;
   bool _searching = false;
   bool _submitting = false;
@@ -834,7 +836,17 @@ class _DriverTransferStudentSheetState
   @override
   void initState() {
     super.initState();
-    _vehicleId = widget.initialVehicleId;
+    _sourceVehicleId = widget.initialVehicleId;
+    _loadDestinationVehicles();
+  }
+
+  Future<void> _loadDestinationVehicles() async {
+    try {
+      final buses = await ref.read(repositoryProvider).driverTransferTargetVehicles();
+      if (mounted) setState(() => _destinationVehicles = buses);
+    } catch (err) {
+      if (mounted) showError(context, err, ref.read(stringsProvider));
+    }
   }
 
   @override
@@ -851,7 +863,7 @@ class _DriverTransferStudentSheetState
     try {
       final list = await ref
           .read(repositoryProvider)
-          .searchDriverTransferCandidates(q, vehicleId: _vehicleId);
+          .searchDriverTransferCandidates(q, vehicleId: _sourceVehicleId);
       if (mounted) setState(() => _results = list);
     } catch (err) {
       if (mounted) showError(context, err, ref.read(stringsProvider));
@@ -866,12 +878,12 @@ class _DriverTransferStudentSheetState
     try {
       await ref.read(repositoryProvider).driverTransferStudent(
             studentId: _selected!.studentId,
-            vehicleId: _vehicleId,
+            vehicleId: _destinationVehicleId,
             routeId: _routeId,
             note: _noteCtrl.text,
           );
       if (mounted) {
-        showNotice(context, 'Ardayga waa loo soo wareejiyay baskaaga');
+        showNotice(context, 'Ardayga waxaa loo wareejiyay baska la doortay');
         Navigator.pop(context);
         widget.onSaved();
       }
@@ -902,8 +914,23 @@ class _DriverTransferStudentSheetState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'U Soo Wareeji Arday Baskaaga',
+              'Ardaygaaga u wareeji Bas Kale',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String?>(
+              value: _destinationVehicleId,
+              decoration: const InputDecoration(
+                labelText: 'Baska loo wareejinayo',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('Dooro bas...')),
+                for (final v in _destinationVehicles)
+                  if (v.id != _sourceVehicleId)
+                    DropdownMenuItem<String?>(value: v.id, child: Text(v.displayName)),
+              ],
+              onChanged: (v) => setState(() => _destinationVehicleId = v),
             ),
             const SizedBox(height: 10),
             Row(
@@ -939,7 +966,7 @@ class _DriverTransferStudentSheetState
                   ),
                   title: Text(c.fullName),
                   subtitle: Text(
-                    '${c.currentVehicleLabel ?? "Bas ma saarna"}${c.siblingCount > 0 ? " · +${c.siblingCount} walaal" : ""}',
+                    c.currentVehicleLabel ?? "Bas ma saarna",
                   ),
                   trailing: _selected?.studentId == c.studentId
                       ? const Icon(Icons.check_circle_rounded, color: RaadColors.blue)
@@ -972,7 +999,7 @@ class _DriverTransferStudentSheetState
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: _submitting ? null : _submit,
+                onPressed: _submitting || _destinationVehicleId == null ? null : _submit,
                 child: Text(_submitting ? 'Waa la wareejinayaa...' : 'Xaqiiji Wareejinta'),
               ),
             ],

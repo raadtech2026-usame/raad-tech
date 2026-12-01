@@ -246,6 +246,13 @@ class RaadRepository {
         .toList();
   }
 
+  Future<List<Vehicle>> driverTransferTargetVehicles() async {
+    return (await _client.getList('/me/driver-transfer-target-vehicles'))
+        .map((j) => Vehicle.fromJson(j))
+        .whereType<Vehicle>()
+        .toList();
+  }
+
   Future<DriverParentLookupResult> lookupDriverParentByPhone(String phone) async {
     final json = await _client.get(
       '/me/driver-parents/lookup?phone=${Uri.encodeComponent(phone)}',

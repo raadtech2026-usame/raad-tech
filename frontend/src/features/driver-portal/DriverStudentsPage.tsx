@@ -22,6 +22,7 @@ import {
   enrollDriverStudents,
   listDriverRoutes,
   listDriverStudents,
+  listDriverTransferTargetVehicles,
   listDriverVehicles,
   listMyDriverRosterChanges,
   lookupDriverParentByPhone,
@@ -83,6 +84,7 @@ export function DriverStudentsPage() {
 
   // Transfer Student drawer
   const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTargetBusId, setTransferTargetBusId] = useState("");
   const [transferSearch, setTransferSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [pickedCandidate, setPickedCandidate] = useState<DriverTransferCandidate | null>(null);
@@ -107,6 +109,11 @@ export function DriverStudentsPage() {
     queryFn: listDriverVehicles,
   });
   const vehicles = vehiclesQuery.data ?? [];
+  const transferVehiclesQuery = useQuery({
+    queryKey: ["driver", "transfer-target-vehicles"],
+    queryFn: listDriverTransferTargetVehicles,
+    enabled: transferOpen,
+  });
 
   useEffect(() => {
     if (!selectedVehicleId && vehicles.length === 1) {
@@ -182,7 +189,7 @@ export function DriverStudentsPage() {
       queryClient.invalidateQueries({ queryKey: ["driver", "trips"] });
       toast.success(
         "Student(s) added to bus",
-        `${res.createdNewParent ? "New parent + student" : "Student linked to existing parent"} sent to Org Admin for review & pricing.`,
+        `${res.createdNewParent ? "New parent + student" : "Student linked to existing parent"} added to your bus immediately. Org Admin has been notified.`,
       );
       setAddOpen(false);
       setParentPhone("");
@@ -206,7 +213,7 @@ export function DriverStudentsPage() {
     mutationFn: () =>
       transferDriverStudent({
         studentId: pickedCandidate!.studentId,
-        vehicleId: effectiveVehicleId || null,
+        vehicleId: transferTargetBusId || null,
         routeId: transferRouteId || null,
         pickupStopId: transferPickupId || null,
         dropoffStopId: transferDropoffId || null,
@@ -216,10 +223,11 @@ export function DriverStudentsPage() {
       queryClient.invalidateQueries({ queryKey: ["driver", "students"] });
       queryClient.invalidateQueries({ queryKey: ["driver", "roster-changes"] });
       queryClient.invalidateQueries({ queryKey: ["driver", "trips"] });
-      toast.success("Transferred to your bus", `${items.length} student(s) moved to your bus.`);
+      toast.success("Student transferred", `${items.length} student(s) moved to the selected bus.`);
       setTransferOpen(false);
       setPickedCandidate(null);
       setTransferSearch("");
+      setTransferTargetBusId("");
       setTransferNote("");
     },
     onError: (err) => toast.error("Transfer failed", err instanceof ApiError ? err.message : "Could not transfer student."),
@@ -355,12 +363,12 @@ export function DriverStudentsPage() {
       },
       {
         id: "status",
-        header: "Admin Review",
+        header: "Admin Status",
         cell: ({ row }) => {
           const st = row.original.approvalStatus;
           return (
             <div>
-              <Badge variant={st === "approved" ? "success" : st === "rejected" ? "danger" : "warning"} dot>
+              <Badge variant={st === "approved" || st === "applied" ? "success" : st === "rejected" ? "danger" : "warning"} dot>
                 {st}
               </Badge>
               {row.original.reviewNote && <div className={styles.muted}>{row.original.reviewNote}</div>}
@@ -701,8 +709,8 @@ export function DriverStudentsPage() {
         icon={<ArrowRightLeft size={20} />}
         iconTint="var(--color-brand-primary-tint)"
         iconColor="var(--color-brand-primary)"
-        title="Transfer Student to Your Bus"
-        subtitle="Moves the student (and any siblings in the same family) onto your bus"
+        title="Transfer Student to Another Bus"
+        subtitle="Choose one student from your bus and select the destination bus"
         footer={
           <div className={styles.drawerFooterActions}>
             <Button variant="secondary" onClick={() => setTransferOpen(false)}>
@@ -710,7 +718,7 @@ export function DriverStudentsPage() {
             </Button>
             <Button
               loading={transferMutation.isPending}
-              disabled={!pickedCandidate}
+              disabled={!pickedCandidate || !transferTargetBusId}
               onClick={() => transferMutation.mutate()}
             >
               Confirm Transfer
@@ -719,6 +727,14 @@ export function DriverStudentsPage() {
         }
       >
         <div className={styles.stack}>
+          <FormField label="Destination Bus *">
+            <Select value={transferTargetBusId} onChange={(e) => setTransferTargetBusId(e.target.value)}>
+              <option value="">Select destination bus...</option>
+              {(transferVehiclesQuery.data ?? []).filter((v) => v.id !== effectiveVehicleId).map((v) => (
+                <option key={v.id} value={v.id}>{v.label ? `${v.label} (${v.plateNo})` : v.plateNo}</option>
+              ))}
+            </Select>
+          </FormField>
           <FormField label="Search Student Name">
             <Input
               icon={<Search size={14} />}
@@ -745,7 +761,6 @@ export function DriverStudentsPage() {
                   <div className={styles.muted}>
                     {cand.currentVehicleLabel ? `Current bus: ${cand.currentVehicleLabel}` : "No bus assigned"}
                     {cand.parentName ? ` · Parent: ${cand.parentName}` : ""}
-                    {cand.siblingCount > 0 ? ` · +${cand.siblingCount} sibling(s) will also move` : ""}
                   </div>
                 </div>
                 <Badge variant={selected ? "success" : "neutral"}>{selected ? "Selected" : "Select"}</Badge>

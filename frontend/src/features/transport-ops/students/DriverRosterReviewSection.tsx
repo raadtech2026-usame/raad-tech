@@ -27,7 +27,7 @@ export interface AdminDriverRosterChange {
   previousVehiclePlateNo: string | null;
   previousVehicleLabel: string | null;
   actionType: string;
-  approvalStatus: "pending" | "approved" | "rejected";
+  approvalStatus: "pending" | "approved" | "rejected" | "applied";
   studentId: string;
   studentName: string;
   parentId: string | null;
@@ -55,7 +55,7 @@ interface WireChange {
   previous_vehicle_plate_no: string | null;
   previous_vehicle_label: string | null;
   action_type: string;
-  approval_status: "pending" | "approved" | "rejected";
+  approval_status: "pending" | "approved" | "rejected" | "applied";
   student_id: string;
   student_name: string;
   parent_id: string | null;
@@ -141,16 +141,17 @@ async function rejectRosterChange(input: { changeId: string; reviewNote?: string
 }
 
 const FILTERS: FilterChipOption[] = [
+  { id: "all", label: "All activity", tone: "neutral" },
+  { id: "applied", label: "Applied", tone: "success" },
   { id: "pending", label: "Pending approval", tone: "warning" },
   { id: "approved", label: "Approved", tone: "success" },
   { id: "rejected", label: "Rejected", tone: "danger" },
-  { id: "all", label: "All", tone: "neutral" },
 ];
 
 export function DriverRosterReviewSection() {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState("pending");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [approveTarget, setApproveTarget] = useState<AdminDriverRosterChange | null>(null);
   const [feeAmount, setFeeAmount] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -224,6 +225,8 @@ export function DriverRosterReviewSection() {
             <Badge variant="neutral">{row.original.actionType.replace(/_/g, " ")}</Badge>
             <div style={{ fontSize: "0.82rem", color: "var(--color-text-secondary)", marginTop: 4 }}>
               Driver: {row.original.driverName ?? row.original.driverId} · Bus:{" "}
+              {row.original.previousVehicleLabel ?? row.original.previousVehiclePlateNo ?? "—"}
+              {" → "}
               {row.original.vehicleLabel ?? row.original.vehiclePlateNo ?? row.original.vehicleId}
             </div>
             {row.original.note && (
@@ -257,7 +260,7 @@ export function DriverRosterReviewSection() {
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <Badge
                 variant={
-                  item.approvalStatus === "approved"
+                  item.approvalStatus === "approved" || item.approvalStatus === "applied"
                     ? "success"
                     : item.approvalStatus === "rejected"
                       ? "danger"
@@ -267,7 +270,7 @@ export function DriverRosterReviewSection() {
               >
                 {item.approvalStatus}
               </Badge>
-              {item.approvalStatus === "pending" && (
+              {(item.approvalStatus === "pending" || (item.approvalStatus === "applied" && !item.hasMonthlyFee)) && (
                 <>
                   <Button
                     size="sm"
@@ -278,9 +281,9 @@ export function DriverRosterReviewSection() {
                       setReviewNote("");
                     }}
                   >
-                    Approve & Set Fee
+                    {item.approvalStatus === "applied" ? "Complete Profile / Set Fee" : "Approve & Set Fee"}
                   </Button>
-                  <Button
+                  {item.approvalStatus === "pending" && <Button
                     size="sm"
                     variant="danger"
                     leadingIcon={<XCircle size={13} />}
@@ -290,7 +293,7 @@ export function DriverRosterReviewSection() {
                     }}
                   >
                     Reject
-                  </Button>
+                  </Button>}
                 </>
               )}
             </div>
@@ -305,7 +308,11 @@ export function DriverRosterReviewSection() {
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <FilterChips options={FILTERS} activeId={statusFilter} onSelect={setStatusFilter} />
-        <Badge variant="warning">Pending: {query.data?.pendingCount ?? 0}</Badge>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Badge variant="warning">Pending: {query.data?.pendingCount ?? 0}</Badge>
+          <Badge variant="success">Applied: {(query.data?.items ?? []).filter((i) => i.approvalStatus === "applied").length}</Badge>
+          <Badge variant="neutral">Students added/transferred/removed: {query.data?.items.length ?? 0}</Badge>
+        </div>
       </div>
 
       <DataTable
@@ -317,7 +324,7 @@ export function DriverRosterReviewSection() {
           <EmptyState
             icon={<ClipboardCheck size={22} />}
             title="No driver roster changes"
-            description="When drivers enroll, transfer, or remove students on their buses, their updates appear here for approval and fee setup."
+            description="Driver additions and bus transfers appear here immediately with the driver, bus, and student recorded. Admins can complete missing profile and fee information."
           />
         }
       />

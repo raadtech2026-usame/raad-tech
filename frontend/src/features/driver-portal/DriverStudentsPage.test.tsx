@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 
 vi.mock("./api", () => ({
   listDriverVehicles: vi.fn(),
+  listDriverTransferTargetVehicles: vi.fn(),
   listDriverStudents: vi.fn(),
   listMyDriverRosterChanges: vi.fn(),
   listDriverRoutes: vi.fn(),
@@ -38,6 +39,10 @@ describe("DriverStudentsPage", () => {
     vi.clearAllMocks();
     vi.mocked(api.listDriverVehicles).mockResolvedValue([
       { id: "01JBUS1", plateNo: "AA-100", label: "Bus 1" },
+    ]);
+    vi.mocked(api.listDriverTransferTargetVehicles).mockResolvedValue([
+      { id: "01JBUS1", plateNo: "AA-100", label: "Bus 1" },
+      { id: "01JBUS2", plateNo: "BB-200", label: "Bus 2" },
     ]);
     vi.mocked(api.listDriverStudents).mockResolvedValue([
       {

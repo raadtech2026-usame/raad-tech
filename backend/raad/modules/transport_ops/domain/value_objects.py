@@ -634,3 +634,4 @@ class DriverRosterApprovalStatus(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+    APPLIED = "applied"

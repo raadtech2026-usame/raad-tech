@@ -401,7 +401,7 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
             student_billing=self.billing,
         )
 
-    async def test_driver_enroll_new_parent_and_admin_approve_with_fee(self) -> None:
+    async def test_driver_enroll_is_immediate_and_admin_can_complete_fee(self) -> None:
         lookup = await self.self_service.driver_lookup_parent_by_phone(
             self.driver_principal, phone="+252615550001", uow=self.uow
         )
@@ -431,9 +431,10 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.changes), 1)
         self.assertEqual(self.provisioning.calls[0]["role"], Role.PARENT)
 
-        # Admin sees 1 pending change, no fee yet
+        # Admin sees the applied audit row immediately; only fee setup remains.
         listing = await self.review_service.list_changes(self.admin_principal, uow=self.uow)
-        self.assertEqual(listing.pending_count, 1)
+        self.assertEqual(listing.pending_count, 0)
+        self.assertEqual(listing.items[0].approval_status, "applied")
         self.assertFalse(listing.items[0].has_monthly_fee)
         self.assertTrue(listing.items[0].created_new_parent)
         self.assertTrue(listing.items[0].created_new_student)
@@ -522,32 +523,37 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(lookup.found)
         self.assertEqual(lookup.full_name, "Maxamed Waalid")
-        self.assertEqual(lookup.existing_vehicle_ids, [BUS_OTHER_ID])
+        self.assertEqual(lookup.existing_vehicle_ids, [])
+        self.assertEqual(lookup.children, [])
 
-        # Transfer Ayaan onto Driver's bus (BUS_OWN_ID)
+        # A driver may transfer only a student from their own bus, to another org bus.
+        old_asg.transfer(clock=self.clock)
+        own_asg = StudentAssignment.assign(
+            id=StudentAssignmentId("01J00000000000000000000074"),
+            organization_id=OrganizationId(ORG_ID),
+            student_id=sib_id,
+            student_organization_id=OrganizationId(ORG_ID),
+            route_id=RouteId(ROUTE_ID),
+            route_organization_id=OrganizationId(ORG_ID),
+            pickup_stop_id=StopId(STOP_ID),
+            dropoff_stop_id=StopId(STOP_ID),
+            vehicle_id=VehicleId(BUS_OWN_ID),
+            clock=self.clock,
+        )
+        self.uow.student_assignments.add(own_asg)
         moved = await self.self_service.driver_transfer_student(
             self.driver_principal,
             student_id=str(sib_id),
-            vehicle_id=BUS_OWN_ID,
+            vehicle_id=BUS_OTHER_ID,
             uow=self.uow,
         )
         self.assertEqual(len(moved), 1)
         self.assertEqual(moved[0].action_type, DriverRosterActionType.TRANSFER_TO_BUS.value)
         active_now = await self.uow.student_assignments.active_assignment_for_student(sib_id)
         self.assertIsNotNone(active_now)
-        self.assertEqual(str(active_now.vehicle_id), BUS_OWN_ID)
+        self.assertEqual(str(active_now.vehicle_id), BUS_OTHER_ID)
 
-        # Admin rejects transfer -> Ayaan is restored back onto BUS_OTHER_ID
-        rejected = await self.review_service.reject_change(
-            self.admin_principal,
-            change_id=moved[0].id,
-            review_note="Baskii hore ha ku sii jirto",
-            uow=self.uow,
-        )
-        self.assertEqual(rejected.approval_status, DriverRosterApprovalStatus.REJECTED.value)
-        restored = await self.uow.student_assignments.active_assignment_for_student(sib_id)
-        self.assertIsNotNone(restored)
-        self.assertEqual(str(restored.vehicle_id), BUS_OTHER_ID)
+        self.assertEqual(moved[0].approval_status, DriverRosterApprovalStatus.APPLIED.value)
 
     async def test_driver_sees_students_via_timetable_and_route_only_assignments(self) -> None:
         # Remove staff assignment so this second driver is linked ONLY via RouteTimetableEntry

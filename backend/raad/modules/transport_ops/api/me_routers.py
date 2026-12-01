@@ -695,6 +695,20 @@ async def list_my_driver_vehicles(
 
 
 @me_transport_router.get(
+    "/driver-transfer-target-vehicles",
+    response_model=list[MyVehicleResponse],
+    summary="List organization buses as transfer destinations without exposing their rosters",
+)
+async def list_driver_transfer_target_vehicles(
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> list[MyVehicleResponse]:
+    items = await service.driver_transfer_target_vehicles(principal, uow=uow)
+    return [MyVehicleResponse.model_validate(asdict(v)) for v in items]
+
+
+@me_transport_router.get(
     "/driver-parents/lookup",
     response_model=DriverParentLookupResponse,
     summary="Check whether a parent phone number already exists in this organization",

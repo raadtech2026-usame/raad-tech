@@ -220,3 +220,7 @@ class VehicleSummaryPort(ABC):
     ) -> dict[str, VehicleSummary]:
         """Keyed by id. A bus that does not exist or belongs to another organization is absent."""
         raise NotImplementedError
+
+    async def organization_summaries(self, *, organization_id: str) -> list[VehicleSummary]:
+        """Bus choices within one organization (used only as a transfer destination picker)."""
+        raise NotImplementedError

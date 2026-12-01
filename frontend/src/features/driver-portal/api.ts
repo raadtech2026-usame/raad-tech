@@ -113,7 +113,7 @@ export interface DriverParentLookupResult {
 export interface DriverRosterChangeItem {
   id: string;
   actionType: string;
-  approvalStatus: "pending" | "approved" | "rejected";
+  approvalStatus: "pending" | "approved" | "rejected" | "applied";
   vehicleId: string;
   vehiclePlateNo: string | null;
   vehicleLabel: string | null;
@@ -272,7 +272,7 @@ function toTrip(w: TripWire): MyTrip {
 function toRosterChange(w: {
   id: string;
   action_type: string;
-  approval_status: "pending" | "approved" | "rejected";
+  approval_status: "pending" | "approved" | "rejected" | "applied";
   vehicle_id: string;
   vehicle_plate_no: string | null;
   vehicle_label: string | null;
@@ -440,6 +440,11 @@ export async function recordTripAttendance(
 
 export async function listDriverVehicles(): Promise<MyVehicle[]> {
   const rows = await apiRequest<VehicleWire[]>("/me/driver-vehicles");
+  return rows.map(toVehicle);
+}
+
+export async function listDriverTransferTargetVehicles(): Promise<MyVehicle[]> {
+  const rows = await apiRequest<VehicleWire[]>("/me/driver-transfer-target-vehicles");
   return rows.map(toVehicle);
 }
 

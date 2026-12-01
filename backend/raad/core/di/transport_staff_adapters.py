@@ -69,3 +69,16 @@ class FleetVehicleSummaryAdapter(VehicleSummaryPort):
                     id=vehicle.id, plate_no=vehicle.plate_no, label=vehicle.label
                 )
         return result
+
+    async def organization_summaries(self, *, organization_id: str) -> list[VehicleSummary]:
+        """Expose only bus labels/plates for a driver's destination selector, never bus rosters."""
+        from raad.modules.fleet_device.application.ports import FleetDeviceUnitOfWork
+
+        uow: FleetDeviceUnitOfWork = self._container.resolve(FleetDeviceUnitOfWork)
+        async with uow:
+            vehicles = await uow.vehicles.list_all()
+        return [
+            VehicleSummary(id=str(v.id), plate_no=v.plate_no, label=v.label)
+            for v in vehicles
+            if str(v.organization_id) == organization_id
+        ]

@@ -3360,7 +3360,9 @@ class DriverRosterChange(_AggregateRoot):
             vehicle_id=vehicle_id,
             previous_vehicle_id=previous_vehicle_id,
             action_type=action_type,
-            approval_status=DriverRosterApprovalStatus.PENDING,
+            # Driver roster actions take effect immediately; admins review the immutable activity
+            # record and complete financial/profile data separately.
+            approval_status=DriverRosterApprovalStatus.APPLIED,
             student_id=student_id,
             parent_id=parent_id,
             student_assignment_id=student_assignment_id,
@@ -3431,8 +3433,11 @@ class DriverRosterChange(_AggregateRoot):
     ) -> None:
         if self.approval_status is DriverRosterApprovalStatus.REJECTED:
             return
-        if self.approval_status is DriverRosterApprovalStatus.APPROVED:
-            raise RuleViolationError("An already approved driver roster change cannot be rejected.")
+        if self.approval_status in (
+            DriverRosterApprovalStatus.APPROVED,
+            DriverRosterApprovalStatus.APPLIED,
+        ):
+            raise RuleViolationError("An already applied driver roster change cannot be rejected.")
         now = clock.now()
         self.approval_status = DriverRosterApprovalStatus.REJECTED
         self.reviewed_by_user_id = actor_id

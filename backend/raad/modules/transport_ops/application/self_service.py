@@ -354,8 +354,12 @@ class SelfServiceApplicationService:
             start, end = self._window(start, end, default_back=0, default_forward=7)
             async with uow:
                 driver = await self._driver(uow, principal)
+                allowed_vehicle_ids = await self._driver_vehicle_ids(uow, driver)
                 trips = [
-                    t for t in await uow.trips.list_between(start, end) if t.driver_id == driver.id
+                    t for t in await uow.trips.list_between(start, end)
+                    if t.driver_id == driver.id
+                    and t.vehicle_id is not None
+                    and str(t.vehicle_id) in allowed_vehicle_ids
                 ]
                 covers = await self._cover_trip_ids(uow, trips, driver)
                 routes = await self._route_names(uow, trips)
@@ -409,7 +413,13 @@ class SelfServiceApplicationService:
         async with uow:
             driver = await self._driver(uow, principal)
             trip = await uow.trips.get(TripId(trip_id))
-            if trip is None or trip.driver_id != driver.id:
+            allowed_vehicle_ids = await self._driver_vehicle_ids(uow, driver)
+            if (
+                trip is None
+                or trip.driver_id != driver.id
+                or trip.vehicle_id is None
+                or str(trip.vehicle_id) not in allowed_vehicle_ids
+            ):
                 raise NotFoundError(f"Trip {trip_id} not found.")
 
             route = await uow.routes.get(trip.route_id)
@@ -491,34 +501,6 @@ class SelfServiceApplicationService:
                     resolved_vehicle_id = route_to_vehicle.get(
                         str(route.id), allowed_vehicle_ids[0]
                     )
-
-            if not resolved_vehicle_id:
-                assignments = await uow.student_assignments.list_all()
-                existing_trips = await uow.trips.list_between(
-                    target_date - timedelta(days=7), target_date + timedelta(days=7)
-                )
-                my_existing = [
-                    t for t in existing_trips if t.driver_id == driver.id and t.vehicle_id
-                ]
-                if my_existing:
-                    resolved_vehicle_id = str(my_existing[0].vehicle_id)
-
-            if not resolved_vehicle_id:
-                route_assignments = [
-                    a for a in assignments if a.route_id == route.id and a.vehicle_id
-                ]
-                if route_assignments:
-                    resolved_vehicle_id = str(route_assignments[0].vehicle_id)
-
-            if not resolved_vehicle_id:
-                org_assignments = [
-                    a
-                    for a in assignments
-                    if a.vehicle_id
-                    and str(a.organization_id) == str(driver.organization_id)
-                ]
-                if org_assignments:
-                    resolved_vehicle_id = str(org_assignments[0].vehicle_id)
 
             if not resolved_vehicle_id:
                 raise ValidationError(
@@ -1155,8 +1137,24 @@ class SelfServiceApplicationService:
         self, principal: Principal, *, uow: TransportOpsUnitOfWork
     ) -> list[dict[str, Any]]:
         async with uow:
+            allowed_route_ids: set[str] | None = None
             if principal.role == Role.DRIVER:
-                await self._driver(uow, principal)
+                driver = await self._driver(uow, principal)
+                vehicle_ids = await self._driver_vehicle_ids(uow, driver)
+                assignments = await uow.student_assignments.list_active_for_vehicles(
+                    [VehicleId(v) for v in vehicle_ids]
+                ) if vehicle_ids else []
+                allowed_route_ids = {str(a.route_id) for a in assignments if a.route_id}
+                timetable = getattr(uow, "timetable", None)
+                if timetable is not None:
+                    allowed_route_ids.update(
+                        str(entry.route_id)
+                        for entry in await timetable.list_all()
+                        if entry.is_active
+                        and entry.default_driver_id == driver.id
+                        and entry.vehicle_id
+                        and str(entry.vehicle_id) in vehicle_ids
+                    )
             routes = await uow.routes.list_all()
             return [
                 {
@@ -1175,6 +1173,7 @@ class SelfServiceApplicationService:
                     ],
                 }
                 for r in sorted(routes, key=lambda x: x.name)
+                if allowed_route_ids is None or str(r.id) in allowed_route_ids
             ]
 
     async def my_students(
@@ -1371,6 +1370,12 @@ class SelfServiceApplicationService:
     async def _driver_vehicle_ids(
         self, uow: TransportOpsUnitOfWork, driver: Driver
     ) -> set[str]:
+        """Return the driver's one active bus, never buses inferred from old trips.
+
+        Staff assignments are authoritative; active cover or timetable assignment is a fallback
+        for deployments that predate the staff assignment link. Trip history is deliberately not
+        an ownership source because it made old cover buses appear in the driver's portal.
+        """
         today = self._today()
         vehicle_ids: set[str] = set()
         staff_assignments = (
@@ -1381,6 +1386,8 @@ class SelfServiceApplicationService:
         for sa in staff_assignments:
             if sa.vehicle_id and sa.starts_on <= today and (sa.ends_on is None or sa.ends_on >= today):
                 vehicle_ids.add(str(sa.vehicle_id))
+        if vehicle_ids:
+            return {sorted(vehicle_ids)[-1]}
         if driver.staff_id:
             covers_repo = getattr(uow, "covers", None)
             if covers_repo is not None:
@@ -1402,11 +1409,7 @@ class SelfServiceApplicationService:
                     and entry.vehicle_id
                 ):
                     vehicle_ids.add(str(entry.vehicle_id))
-        trips = await uow.trips.list_between(today - timedelta(days=90), today + timedelta(days=30))
-        for t in trips:
-            if t.driver_id == driver.id and t.vehicle_id:
-                vehicle_ids.add(str(t.vehicle_id))
-        return vehicle_ids
+        return {sorted(vehicle_ids)[-1]} if vehicle_ids else set()
 
     async def _select_target_vehicle_id(
         self,
@@ -1445,6 +1448,15 @@ class SelfServiceApplicationService:
         summaries = await self._vehicles.summaries(allowed, organization_id=org_id)
         return [summaries[vid] for vid in allowed if vid in summaries]
 
+    async def driver_transfer_target_vehicles(
+        self, principal: Principal, *, uow: TransportOpsUnitOfWork
+    ) -> list[VehicleSummary]:
+        """Return bus labels in the driver's own organization for transfer destinations only."""
+        async with uow:
+            driver = await self._driver(uow, principal)
+            org_id = str(driver.organization_id)
+        return await self._vehicles.organization_summaries(organization_id=org_id)
+
     async def driver_lookup_parent_by_phone(
         self, principal: Principal, *, phone: str, uow: TransportOpsUnitOfWork
     ) -> DriverParentLookupDTO:
@@ -1455,7 +1467,8 @@ class SelfServiceApplicationService:
             raise ValidationError("Phone number is required.", details={"field": "phone"})
         normalized = str(PhoneNumber(normalized_str))
         async with uow:
-            await self._driver(uow, principal)
+            driver = await self._driver(uow, principal)
+            allowed_vehicle_ids = await self._driver_vehicle_ids(uow, driver)
             parent = await uow.parents.get_by_phone(normalized)
             if parent is None:
                 return DriverParentLookupDTO(found=False)
@@ -1469,10 +1482,13 @@ class SelfServiceApplicationService:
             vids: set[str] = set()
             for sid in students:
                 asg = await uow.student_assignments.active_assignment_for_student(StudentId(sid))
-                if asg is not None:
+                if (
+                    asg is not None
+                    and asg.vehicle_id is not None
+                    and str(asg.vehicle_id) in allowed_vehicle_ids
+                ):
                     active_by_student[sid] = asg
-                    if asg.vehicle_id is not None:
-                        vids.add(str(asg.vehicle_id))
+                    vids.add(str(asg.vehicle_id))
             org_id = str(parent.organization_id)
 
         vehicles = (
@@ -1485,6 +1501,8 @@ class SelfServiceApplicationService:
         seen_vids: set[str] = set()
         for sid, stu in sorted(students.items(), key=lambda kv: kv[1].full_name):
             asg = active_by_student.get(sid)
+            if asg is None:
+                continue
             vid = str(asg.vehicle_id) if asg and asg.vehicle_id else None
             veh = vehicles.get(vid) if vid else None
             if vid and vid not in seen_vids:
@@ -1832,7 +1850,9 @@ class SelfServiceApplicationService:
         async with uow:
             driver = await self._driver(uow, principal)
             allowed_vids = await self._driver_vehicle_ids(uow, driver)
-            exclude_vids = {target_vehicle_id} if target_vehicle_id and target_vehicle_id in allowed_vids else allowed_vids
+            source_vehicle_id = target_vehicle_id or (next(iter(allowed_vids)) if allowed_vids else None)
+            if source_vehicle_id not in allowed_vids:
+                raise AuthorizationError("Driver may only transfer students from their own bus.")
             page = await uow.students.list_page(
                 OffsetPageRequest(page=1, page_size=25),
                 sort=[],
@@ -1850,15 +1870,6 @@ class SelfServiceApplicationService:
                 if parent_ids
                 else {}
             )
-            all_family_links = (
-                await uow.student_parents.list_by_parents(parent_ids)
-                if parent_ids
-                else []
-            )
-            sibling_counts: dict[str, set[str]] = {}
-            for fl in all_family_links:
-                sibling_counts.setdefault(str(fl.parent_id), set()).add(str(fl.student_id))
-
             primary_parent_by_student: dict[str, Parent] = {}
             for l in links:
                 sid = str(l.student_id)
@@ -1875,6 +1886,11 @@ class SelfServiceApplicationService:
                     active_by_student[str(s.id)] = asg
                     if asg.vehicle_id:
                         vids.add(str(asg.vehicle_id))
+            students = [
+                s for s in students
+                if (assignment := active_by_student.get(str(s.id))) is not None
+                and str(assignment.vehicle_id) == source_vehicle_id
+            ]
             org_id = str(driver.organization_id)
 
         vehicles = (
@@ -1887,13 +1903,8 @@ class SelfServiceApplicationService:
             sid = str(s.id)
             asg = active_by_student.get(sid)
             cur_vid = str(asg.vehicle_id) if asg and asg.vehicle_id else None
-            if cur_vid and cur_vid in exclude_vids:
-                continue
             veh = vehicles.get(cur_vid) if cur_vid else None
             par = primary_parent_by_student.get(sid)
-            sib_count = 0
-            if par is not None:
-                sib_count = max(0, len(sibling_counts.get(str(par.id), set())) - 1)
             out.append(
                 DriverTransferCandidateDTO(
                     student_id=sid,
@@ -1909,7 +1920,7 @@ class SelfServiceApplicationService:
                     parent_id=str(par.id) if par else None,
                     parent_name=par.full_name if par else None,
                     parent_phone=str(par.phone) if par and par.phone else None,
-                    sibling_count=sib_count,
+                    sibling_count=0,
                 )
             )
         return out
@@ -1934,10 +1945,27 @@ class SelfServiceApplicationService:
         id_gen = UlidGenerator()
         async with uow:
             driver = await self._driver(uow, principal)
-            target_vehicle_id = await self._select_target_vehicle_id(uow, driver, vehicle_id)
+            allowed_source_ids = await self._driver_vehicle_ids(uow, driver)
             primary_student = await uow.students.get(StudentId(student_id))
             if primary_student is None:
                 raise NotFoundError(f"Student {student_id} not found.")
+            source_assignment = await uow.student_assignments.active_assignment_for_student(
+                primary_student.id
+            )
+            if (
+                source_assignment is None
+                or source_assignment.vehicle_id is None
+                or str(source_assignment.vehicle_id) not in allowed_source_ids
+            ):
+                raise AuthorizationError("Driver may only transfer students from their own bus.")
+            if not vehicle_id or vehicle_id == str(source_assignment.vehicle_id):
+                raise ValidationError("Choose a different destination bus.", details={"field": "vehicle_id"})
+            target_vehicle_id = VehicleId(vehicle_id)
+            target_summaries = await self._vehicles.summaries(
+                [vehicle_id], organization_id=str(driver.organization_id)
+            )
+            if vehicle_id not in target_summaries:
+                raise NotFoundError("Destination bus not found.")
             route = await ensure_route_exists(uow, RouteId(route_id)) if route_id else None
             if route is not None and pickup_stop_id and dropoff_stop_id:
                 ensure_pickup_and_dropoff_stops_exist(
@@ -1946,17 +1974,7 @@ class SelfServiceApplicationService:
 
             links = await uow.student_parents.list_by_student(primary_student.id)
             parent_ids = [l.parent_id for l in links]
-            family_links = (
-                await uow.student_parents.list_by_parents(parent_ids)
-                if parent_ids
-                else []
-            )
             target_student_ids: list[StudentId] = [primary_student.id]
-            seen_sids = {str(primary_student.id)}
-            for fl in family_links:
-                if str(fl.student_id) not in seen_sids:
-                    seen_sids.add(str(fl.student_id))
-                    target_student_ids.append(fl.student_id)
 
             students_map = {
                 str(s.id): s
@@ -1980,7 +1998,7 @@ class SelfServiceApplicationService:
                     continue
                 prev_vid = existing.vehicle_id if existing else None
                 prev_asg_id = existing.id if existing else None
-                next_route_id = route.id if route else (existing.route_id if existing else None)
+                next_route_id = route.id if route else None
                 next_pickup = (
                     StopId(pickup_stop_id)
                     if pickup_stop_id
