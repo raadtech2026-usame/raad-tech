@@ -2394,7 +2394,7 @@ class ParentFinanceApplicationService:
         parent = await self._parent_service.get_parent_by_user_id(
             principal.user_id, uow=transport_ops_uow
         )
-        if parent is None or principal.role is not Role.PARENT:
+        if parent is None or parent.status != "active" or principal.role is not Role.PARENT:
             raise NotFoundError("No parent profile is linked to this account")
         children = await self._resolve_children(parent.id, transport_ops_uow=transport_ops_uow)
         names = {child.student_id: child.full_name for child in children}

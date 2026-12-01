@@ -369,12 +369,21 @@ export function CreateParentForm({ open, onClose, onOpenExisting }: CreateParent
           // drives the success panel's own "set up billing from this parent's page" hint.
         }
       }
-      return { registered, configuredBilling, configuredTransportation: values.routeId !== "" };
+      return {
+        registered,
+        configuredBilling,
+        configuredTransportation: values.routeId !== "" || values.vehicleId !== "",
+      };
     },
     onSuccess: ({ registered, configuredBilling, configuredTransportation }) => {
       queryClient.invalidateQueries({ queryKey: ["parents", "list"] });
       if (registered.children.length > 0) {
         queryClient.invalidateQueries({ queryKey: ["students", "list"] });
+      }
+      if (configuredTransportation) {
+        queryClient.invalidateQueries({ queryKey: ["student-assignments"] });
+        queryClient.invalidateQueries({ queryKey: ["vehicle-student-roster"] });
+        queryClient.invalidateQueries({ queryKey: ["vehicles"] });
       }
       setResult(registered);
       setBillingConfigured(configuredBilling);

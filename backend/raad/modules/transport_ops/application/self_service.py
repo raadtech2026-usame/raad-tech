@@ -372,7 +372,7 @@ class SelfServiceApplicationService:
             start, end = self._window(start, end, default_back=30, default_forward=7)
             async with uow:
                 parent = await uow.parents.get_by_user_id(UserId(principal.user_id))
-                if parent is None:
+                if parent is None or parent.status.value != "active":
                     raise NotFoundError("No Parent profile is linked to this account.")
                 links = await uow.student_parents.list_by_parent(parent.id)
                 students = await uow.students.list_by_ids([str(l.student_id) for l in links])
@@ -819,7 +819,7 @@ class SelfServiceApplicationService:
 
             if principal.role == Role.PARENT:
                 parent = await uow.parents.get_by_user_id(UserId(principal.user_id))
-                if parent is None:
+                if parent is None or parent.status.value != "active":
                     raise NotFoundError("No Parent profile is linked to this account.")
             else:
                 driver = await self._driver(uow, principal)
@@ -859,7 +859,7 @@ class SelfServiceApplicationService:
 
             if principal.role == Role.PARENT:
                 parent = await uow.parents.get_by_user_id(UserId(principal.user_id))
-                if parent is None:
+                if parent is None or parent.status.value != "active":
                     raise NotFoundError("No Parent profile is linked to this account.")
                 links = await uow.student_parents.list_by_parent(parent.id)
                 child_student_ids = {str(l.student_id) for l in links}
@@ -918,7 +918,7 @@ class SelfServiceApplicationService:
         target_date = attendance_date or self._clock.now().date()
         async with uow:
             parent = await uow.parents.get_by_user_id(UserId(principal.user_id))
-            if parent is None:
+            if parent is None or parent.status.value != "active":
                 raise NotFoundError("No Parent profile is linked to this account.")
             links = await uow.student_parents.list_by_parent(parent.id)
             child_student_ids = {str(l.student_id) for l in links}

@@ -17,6 +17,8 @@ from typing import Callable
 from raad.core.tenancy.principal import Principal, Role
 from raad.modules.iam.application.commands import (
     CreateUserWithTemporaryPasswordCommand,
+    DisableUserCommand,
+    ActivateUserCommand,
     UpdateLinkedUserProfileCommand,
 )
 from raad.modules.iam.application.ports import IamUnitOfWork
@@ -108,3 +110,15 @@ class IamUserProvisioningAdapter(UserProvisioningPort):
             )
             for uid, dto in dtos.items()
         }
+
+    async def disable_user(self, *, user_id: str, actor: Principal) -> None:
+        uow = self._uow_factory()
+        await self._user_service.disable_user(
+            DisableUserCommand(user_id=user_id, actor=actor), uow=uow
+        )
+
+    async def activate_user(self, *, user_id: str, actor: Principal) -> None:
+        uow = self._uow_factory()
+        await self._user_service.activate_user(
+            ActivateUserCommand(user_id=user_id, actor=actor), uow=uow
+        )

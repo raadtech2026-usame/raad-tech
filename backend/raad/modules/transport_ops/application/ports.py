@@ -150,6 +150,18 @@ class UserProvisioningPort(ABC):
         """Batch-fetches linked user summaries keyed by user id."""
         return {}
 
+    async def disable_user(self, *, user_id: str, actor: Principal) -> None:
+        """Disable the linked IAM login when a parent or driver profile is deactivated.
+
+        The concrete IAM adapter implements this cross-module lifecycle operation. The default
+        keeps test doubles and optional integrations backwards-compatible.
+        """
+        return None
+
+    async def activate_user(self, *, user_id: str, actor: Principal) -> None:
+        """Reactivate the linked IAM login when a parent or driver profile is reactivated."""
+        return None
+
 
 
 class StudentBillingPort(ABC):
@@ -187,6 +199,12 @@ class StudentBillingPort(ABC):
     ) -> dict[str, tuple[str, str]]:
         """Returns {student_id: (monthly_fee_decimal_str, currency)} for priced students."""
         raise NotImplementedError
+
+    async def set_parent_billing_profile_active(
+        self, *, parent_id: str, is_active: bool, actor: Principal
+    ) -> None:
+        """Toggle future billing for a parent while keeping ledger history."""
+        return None
 
 
 

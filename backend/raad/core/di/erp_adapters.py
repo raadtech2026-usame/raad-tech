@@ -287,6 +287,35 @@ class TransportOpsStudentBillingAdapter(StudentBillingPort):
             transport_ops_uow=transport_uow,
         )
 
+    async def set_parent_billing_profile_active(
+        self, *, parent_id: str, is_active: bool, actor: Principal
+    ) -> None:
+        from raad.modules.school_erp.application.commands import (
+            SetParentBillingProfileStatusCommand,
+        )
+        from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
+        from raad.modules.school_erp.application.services import ParentFinanceApplicationService
+        from raad.modules.school_erp.domain.value_objects import ParentId
+
+        erp_service: ParentFinanceApplicationService = self._container.resolve(
+            ParentFinanceApplicationService
+        )
+        erp_uow: SchoolErpUnitOfWork = self._container.resolve(SchoolErpUnitOfWork)
+        async with erp_uow:
+            profile = await erp_uow.parent_billing_profiles.get_by_parent(ParentId(parent_id))
+            if profile is None or (profile.status.value == "active") is is_active:
+                return
+            profile_id = str(profile.id)
+
+        await erp_service.set_billing_profile_status(
+            SetParentBillingProfileStatusCommand(
+                billing_profile_id=profile_id,
+                is_active=is_active,
+                actor=actor,
+            ),
+            school_erp_uow=erp_uow,
+        )
+
     async def get_student_fees_map(
         self,
         student_ids: list[str],

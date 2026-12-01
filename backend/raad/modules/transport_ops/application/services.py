@@ -163,6 +163,7 @@ from raad.modules.transport_ops.application.compliance import planning_complianc
 from raad.modules.transport_ops.application.import_services import normalize_somali_phone
 from raad.modules.transport_ops.application.ports import (
     LinkedUserSummary,
+    StudentBillingPort,
     TransportOpsUnitOfWork,
     UserProvisioningPort,
     VehicleSummaryPort,
@@ -442,10 +443,12 @@ class ParentApplicationService:
         clock: Clock,
         id_generator: IdGenerator,
         user_provisioning: UserProvisioningPort,
+        student_billing: StudentBillingPort | None = None,
     ) -> None:
         self._clock = clock
         self._id_generator = id_generator
         self._user_provisioning = user_provisioning
+        self._student_billing = student_billing
 
     async def register_parent(
         self, command: RegisterParentCommand, *, uow: TransportOpsUnitOfWork
@@ -567,16 +570,13 @@ class ParentApplicationService:
             events = list(parent.pull_domain_events())
 
             family_route: Route | None = None
-            family_vehicle_id: VehicleId | None = None
+            family_vehicle_id = VehicleId(command.vehicle_id) if command.vehicle_id else None
             if command.route_id is not None:
                 family_route = await ensure_route_exists(uow, RouteId(command.route_id))
                 ensure_pickup_and_dropoff_stops_exist(
                     family_route,
                     StopId(command.pickup_stop_id),
                     StopId(command.dropoff_stop_id),
-                )
-                family_vehicle_id = (
-                    VehicleId(command.vehicle_id) if command.vehicle_id is not None else None
                 )
 
             student_dtos: list[StudentDTO] = []
@@ -608,16 +608,26 @@ class ParentApplicationService:
                 uow.student_parents.add(link)
                 events += link.pull_domain_events()
 
-                if family_route is not None:
+                if family_route is not None or family_vehicle_id is not None:
                     assignment = StudentAssignment.assign(
                         id=StudentAssignmentId(self._id_generator.new_id()),
                         organization_id=OrganizationId(command.organization_id),
                         student_id=student.id,
                         student_organization_id=student.organization_id,
-                        route_id=family_route.id,
-                        route_organization_id=family_route.organization_id,
-                        pickup_stop_id=StopId(command.pickup_stop_id) if command.pickup_stop_id else None,
-                        dropoff_stop_id=StopId(command.dropoff_stop_id) if command.dropoff_stop_id else None,
+                        route_id=family_route.id if family_route is not None else None,
+                        route_organization_id=(
+                            family_route.organization_id if family_route is not None else None
+                        ),
+                        pickup_stop_id=(
+                            StopId(command.pickup_stop_id)
+                            if family_route is not None and command.pickup_stop_id
+                            else None
+                        ),
+                        dropoff_stop_id=(
+                            StopId(command.dropoff_stop_id)
+                            if family_route is not None and command.dropoff_stop_id
+                            else None
+                        ),
                         vehicle_id=family_vehicle_id,
                         clock=self._clock,
                         actor_id=command.actor.user_id,
@@ -673,6 +683,8 @@ class ParentApplicationService:
         children exist re-syncs every one of them, including any added after the last run."""
         async with uow:
             parent = await self._get_parent_or_raise(uow, command.parent_id)
+            if parent.status.value != "active":
+                raise ConflictError("Reactivate this parent before changing family transportation.")
             route = None
             if command.route_id:
                 route = await ensure_route_exists(uow, RouteId(command.route_id))
@@ -722,8 +734,16 @@ class ParentApplicationService:
                     student_organization_id=student.organization_id,
                     route_id=route.id if route is not None else None,
                     route_organization_id=route.organization_id if route is not None else None,
-                    pickup_stop_id=StopId(command.pickup_stop_id) if command.pickup_stop_id else None,
-                    dropoff_stop_id=StopId(command.dropoff_stop_id) if command.dropoff_stop_id else None,
+                    pickup_stop_id=(
+                        StopId(command.pickup_stop_id)
+                        if route is not None and command.pickup_stop_id
+                        else None
+                    ),
+                    dropoff_stop_id=(
+                        StopId(command.dropoff_stop_id)
+                        if route is not None and command.dropoff_stop_id
+                        else None
+                    ),
                     vehicle_id=new_vehicle_id,
                     clock=self._clock,
                     actor_id=command.actor.user_id,
@@ -738,22 +758,60 @@ class ParentApplicationService:
     async def activate_parent(
         self, command: ActivateParentCommand, *, uow: TransportOpsUnitOfWork
     ) -> ParentDTO:
+        user_id: str | None = None
         async with uow:
             parent = await self._get_parent_or_raise(uow, command.parent_id)
+            was_inactive = parent.status.value == "inactive"
             parent.activate(clock=self._clock, actor_id=command.actor.user_id)
             uow.record_events(parent.pull_domain_events())
             await uow.commit()
-            return parent_to_dto(parent)
+            result = parent_to_dto(parent)
+            if was_inactive:
+                user_id = str(parent.user_id)
+        if user_id is not None:
+            await self._user_provisioning.activate_user(user_id=user_id, actor=command.actor)
+            if self._student_billing is not None:
+                await self._student_billing.set_parent_billing_profile_active(
+                    parent_id=command.parent_id, is_active=True, actor=command.actor
+                )
+        return result
 
     async def disable_parent(
         self, command: DisableParentCommand, *, uow: TransportOpsUnitOfWork
     ) -> ParentDTO:
+        parent_user_id: str
         async with uow:
             parent = await self._get_parent_or_raise(uow, command.parent_id)
+            parent_user_id = str(parent.user_id)
+            parent.revoke_video_live_access(clock=self._clock, actor_id=command.actor.user_id)
+            parent.revoke_video_playback_access(clock=self._clock, actor_id=command.actor.user_id)
             parent.disable(clock=self._clock, actor_id=command.actor.user_id)
-            uow.record_events(parent.pull_domain_events())
+            events = list(parent.pull_domain_events())
+            for link in await uow.student_parents.list_by_parent(parent.id):
+                student = await uow.students.get(link.student_id)
+                if student is None:
+                    continue
+                assignment = await uow.student_assignments.active_assignment_for_student(
+                    student.id
+                )
+                if assignment is not None:
+                    assignment.remove(clock=self._clock, actor_id=command.actor.user_id)
+                    events += assignment.pull_domain_events()
+
+            uow.record_events(events)
             await uow.commit()
-            return parent_to_dto(parent)
+            result = parent_to_dto(parent)
+
+        # These modules own separate transaction boundaries. Each operation is idempotent so a
+        # repeated deactivation can finish a partially completed cross-module cascade safely.
+        await self._user_provisioning.disable_user(
+            user_id=parent_user_id, actor=command.actor
+        )
+        if self._student_billing is not None:
+            await self._student_billing.set_parent_billing_profile_active(
+                parent_id=command.parent_id, is_active=False, actor=command.actor
+            )
+        return result
 
     async def grant_parent_video_live_access(
         self, command: GrantParentVideoLiveAccessCommand, *, uow: TransportOpsUnitOfWork

@@ -123,7 +123,9 @@ export function FamilyTransportationForm({
       // query key per child, the same "re-fetch, don't hand-merge" posture this codebase's own
       // WS-driven queries already follow (`CLAUDE.md`'s Phase F8 note).
       queryClient.invalidateQueries({ queryKey: ["student-assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["vehicle-student-roster"] });
       queryClient.invalidateQueries({ queryKey: ["parents", "linked-students"] });
+      queryClient.invalidateQueries({ queryKey: ["vehicles"] });
       toast.success(
         "Family transportation set",
         parentName ? `${parentName}'s children now share this route and vehicle.` : "This family's children now share this route and vehicle.",
@@ -151,6 +153,7 @@ export function FamilyTransportationForm({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["student-assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["vehicle-student-roster"] });
       queryClient.invalidateQueries({ queryKey: ["parents", "linked-students"] });
       queryClient.invalidateQueries({ queryKey: ["vehicles"] });
       toast.success(

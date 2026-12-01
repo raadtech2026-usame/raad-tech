@@ -316,6 +316,9 @@ class UserApplicationService:
         async with uow:
             user = await self._get_user_or_raise(uow, command.user_id)
             user.disable(clock=self._clock, actor_id=command.actor.user_id)
+            for session in await uow.refresh_tokens.list_by_user(user.id):
+                if not session.is_revoked:
+                    session.revoke(clock=self._clock)
             uow.record_events(user.pull_domain_events())
             await uow.commit()
             return user_to_dto(user)
@@ -899,7 +902,7 @@ class MeApplicationService:
             parent = await self._parent_service.get_parent_by_user_id(
                 principal.user_id, uow=uow
             )
-            if parent is not None:
+            if parent is not None and parent.status == "active":
                 parent_id = parent.id
                 # ADR-0026 §5: the mobile client's *only* way to know whether to show the
                 # video affordance at all - the server-side chain (`interfaces/http.
@@ -936,7 +939,7 @@ class MeApplicationService:
         parent = await self._parent_service.get_parent_by_user_id(
             principal.user_id, uow=uow
         )
-        if parent is None:
+        if parent is None or parent.status != "active":
             raise NotFoundError("No Parent profile is linked to this account.")
         results = await self._student_parent_service.list_students_for_parent(
             ListStudentsForParentQuery(parent_id=parent.id), uow=uow
@@ -979,7 +982,7 @@ class MeApplicationService:
         parent = await self._parent_service.get_parent_by_user_id(
             principal.user_id, uow=uow
         )
-        if parent is None:
+        if parent is None or parent.status != "active":
             raise NotFoundError("No Parent profile is linked to this account.")
         children = await self._student_parent_service.list_students_for_parent(
             ListStudentsForParentQuery(parent_id=parent.id), uow=uow

@@ -180,11 +180,13 @@ function LinkedStudentsSection({
   parentName,
   organizationId,
   canManage,
+  parentIsActive,
 }: {
   parentId: string;
   parentName: string;
   organizationId: string;
   canManage: boolean;
+  parentIsActive: boolean;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -196,6 +198,7 @@ function LinkedStudentsSection({
   const linkedStudentsQuery = useQuery({
     queryKey: ["parents", "linked-students", parentId],
     queryFn: () => listStudentsForParent(parentId),
+    enabled: parentIsActive,
   });
 
   const editingStudentQuery = useQuery({
@@ -229,6 +232,17 @@ function LinkedStudentsSection({
   });
 
   const students = linkedStudentsQuery.data ?? [];
+
+  if (!parentIsActive) {
+    return (
+      <div className={styles.linkedStudents}>
+        <span className={styles.linkedStudentsTitle}>Children</span>
+        <span className={styles.linkedStudentsEmpty}>
+          Family inactive. Children are removed from bus transportation; their student records are retained.
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.linkedStudents}>
@@ -305,23 +319,38 @@ function BillingProfileSection({
   parentId,
   canManage,
   onEdit,
+  parentIsActive,
 }: {
   parentId: string;
   canManage: boolean;
   onEdit: () => void;
+  parentIsActive: boolean;
 }) {
   const profileQuery = useQuery({
     queryKey: ["parents", "billing-profile", parentId],
     queryFn: () => getParentBillingProfile(parentId),
+    enabled: parentIsActive,
   });
   const feesQuery = useQuery({
     queryKey: ["parents", "family-fees", parentId],
     queryFn: () => getFamilyFees(parentId),
+    enabled: parentIsActive,
   });
 
   const profile = profileQuery.data ?? null;
   const fees = feesQuery.data ?? null;
   const loading = profileQuery.isLoading || feesQuery.isLoading;
+
+  if (!parentIsActive) {
+    return (
+      <div className={styles.linkedStudents}>
+        <span className={styles.linkedStudentsTitle}>Recurring billing paused</span>
+        <span className={styles.linkedStudentsEmpty}>
+          No future invoices will be generated while this parent is inactive. Past invoices and payments remain in the financial history.
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.linkedStudents}>
@@ -632,6 +661,15 @@ export function ParentsPage() {
     onSuccess: (parent) => {
       queryClient.invalidateQueries({ queryKey: ["parents", "list"] });
       queryClient.invalidateQueries({ queryKey: ["parents", "detail", parent.id] });
+      if (parent.status === "inactive") {
+        queryClient.invalidateQueries({ queryKey: ["student-assignments"] });
+        queryClient.invalidateQueries({ queryKey: ["vehicle-student-roster"] });
+        queryClient.invalidateQueries({ queryKey: ["parents", "linked-students"] });
+        queryClient.invalidateQueries({ queryKey: ["parents", "billing-profile"] });
+        queryClient.invalidateQueries({ queryKey: ["parents", "family-fees"] });
+        queryClient.invalidateQueries({ queryKey: ["parents", "financial-summary"] });
+        queryClient.invalidateQueries({ queryKey: ["vehicles"] });
+      }
       setSelectedParent({ id: parent.id, fullName: parent.fullName, status: parent.status });
       toast.success("Parent updated", `${parent.fullName} is now ${statusLabel(parent.status).toLowerCase()}.`);
     },
@@ -827,6 +865,7 @@ export function ParentsPage() {
                   parentName={selectedParent.fullName}
                   organizationId={detail.organizationId}
                   canManage={canManage}
+                  parentIsActive={selectedParent.status === "active"}
                 />
               ) : (
                 <Skeleton height={72} />
@@ -835,6 +874,7 @@ export function ParentsPage() {
                 parentId={selectedParent.id}
                 canManage={canManage}
                 onEdit={() => setBillingOpen(true)}
+                parentIsActive={selectedParent.status === "active"}
               />
               <CurrentInvoiceSection
                 parentId={selectedParent.id}

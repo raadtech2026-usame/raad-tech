@@ -159,7 +159,7 @@ async def _resolve_parent_id(principal: Principal, container: Container) -> str:
     parent_service = container.resolve(ParentApplicationService)
     parent_uow = container.resolve(TransportOpsUnitOfWork)
     parent = await parent_service.get_parent_by_user_id(principal.user_id, uow=parent_uow)
-    if parent is None:
+    if parent is None or parent.status != "active":
         raise NotFoundError("No Parent profile for this user.")
     return parent.id
 

@@ -882,6 +882,10 @@ def build_container(settings: Settings) -> Container:
                 uow_factory=lambda: container.resolve(IamUnitOfWork),
             ),
         )
+        container.bind_singleton(
+            StudentBillingPort,
+            TransportOpsStudentBillingAdapter(container),
+        )
         # ParentApplicationService/DriverApplicationService now depend on
         # UserProvisioningPort (just bound above), so — unlike every sibling
         # transport_ops service — both are bound here, inside the DB-configured block, rather
@@ -892,6 +896,7 @@ def build_container(settings: Settings) -> Container:
                 clock=container.resolve(Clock),
                 id_generator=container.resolve(IdGenerator),
                 user_provisioning=container.resolve(UserProvisioningPort),
+                student_billing=container.resolve(StudentBillingPort),
             ),
         )
         container.bind_singleton(VehicleSummaryPort, FleetVehicleSummaryAdapter(container))
@@ -911,10 +916,6 @@ def build_container(settings: Settings) -> Container:
                 user_provisioning=container.resolve(UserProvisioningPort),
                 vehicles=container.resolve(VehicleSummaryPort),
             ),
-        )
-        container.bind_singleton(
-            StudentBillingPort,
-            TransportOpsStudentBillingAdapter(container),
         )
         container.bind_singleton(
             ImportApplicationService,
