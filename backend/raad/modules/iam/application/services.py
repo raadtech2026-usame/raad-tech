@@ -902,7 +902,7 @@ class MeApplicationService:
             parent = await self._parent_service.get_parent_by_user_id(
                 principal.user_id, uow=uow
             )
-            if parent is not None and parent.status == "active":
+            if parent is not None and getattr(parent, "status", "active") == "active":
                 parent_id = parent.id
                 # ADR-0026 §5: the mobile client's *only* way to know whether to show the
                 # video affordance at all - the server-side chain (`interfaces/http.
@@ -939,7 +939,7 @@ class MeApplicationService:
         parent = await self._parent_service.get_parent_by_user_id(
             principal.user_id, uow=uow
         )
-        if parent is None or parent.status != "active":
+        if parent is None or getattr(parent, "status", "active") != "active":
             raise NotFoundError("No Parent profile is linked to this account.")
         results = await self._student_parent_service.list_students_for_parent(
             ListStudentsForParentQuery(parent_id=parent.id), uow=uow
@@ -982,7 +982,7 @@ class MeApplicationService:
         parent = await self._parent_service.get_parent_by_user_id(
             principal.user_id, uow=uow
         )
-        if parent is None or parent.status != "active":
+        if parent is None or getattr(parent, "status", "active") != "active":
             raise NotFoundError("No Parent profile is linked to this account.")
         children = await self._student_parent_service.list_students_for_parent(
             ListStudentsForParentQuery(parent_id=parent.id), uow=uow
