@@ -130,6 +130,7 @@ Every **Parent-scoped** route runs the `SubscriptionAccessPolicy` guard. On DENY
 | POST | `/trips/{id}/start` | **Driver** (own) | → `TripStarted` (Phase-2 §6.2) |
 | POST | `/trips/{id}/end` | **Driver** (own) | → `TripEnded` |
 | PATCH | `/trips/{id}/driver` | Org Admin | change driver — **no device change** |
+| GET | `/me/driver-transfer-target-vehicles` | **Driver** (own organization) | bus labels only; destinations for transferring a student from the driver's own bus; destination bus rosters remain private |
 
 **Trip start response**
 ```json

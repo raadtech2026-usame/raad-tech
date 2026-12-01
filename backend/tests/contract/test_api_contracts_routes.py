@@ -87,6 +87,11 @@ DOCUMENTED_ROUTES: list[tuple[str, str, str]] = [
     ("POST", "/api/v1/trips/{trip_id}/start", "API Contracts §4.3"),
     ("POST", "/api/v1/trips/{trip_id}/end", "API Contracts §4.3"),
     ("PATCH", "/api/v1/trips/{trip_id}/driver", "API Contracts §4.3"),
+    (
+        "GET",
+        "/api/v1/me/driver-transfer-target-vehicles",
+        "API Contracts §4.3 (organization buses listed as driver transfer destinations)",
+    ),
     # §4.4 Tracking (C5) — WS route excluded, see WS_ROUTES_DEFERRED below
     ("GET", "/api/v1/tracking/vehicles/{vehicle_id}/latest", "API Contracts §4.4"),
     ("GET", "/api/v1/tracking/trips/{trip_id}/positions", "API Contracts §4.4"),
