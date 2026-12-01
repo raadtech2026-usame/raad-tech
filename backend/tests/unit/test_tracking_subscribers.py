@@ -427,6 +427,7 @@ def _make_route(stops: list[StopDTO], *, route_id: str = "route-1") -> RouteDTO:
         organization_id=VALID_ORG_ULID,
         name="Test Route",
         status="active",
+        vehicle_id=None,
         created_at=now,
         updated_at=now,
         stops=tuple(stops),

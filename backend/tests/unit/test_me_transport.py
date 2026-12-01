@@ -65,6 +65,7 @@ def _route(route_id: str, stop_ids: list[str]) -> RouteDTO:
         organization_id="org-1",
         name=f"Route {route_id}",
         status="active",
+        vehicle_id=None,
         created_at=NOW,
         updated_at=NOW,
         stops=tuple(_stop(stop_id, i + 1) for i, stop_id in enumerate(stop_ids)),

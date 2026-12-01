@@ -355,6 +355,7 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
             id=RouteId(ROUTE_ID),
             organization_id=OrganizationId(ORG_ID),
             name="KM4 - Hodan",
+            vehicle_id=VehicleId(BUS_OWN_ID),
             clock=self.clock,
         )
         route.add_stop(
