@@ -160,6 +160,52 @@ class Vehicle(_AggregateRoot):
             )
         )
 
+    def update_details(
+        self,
+        *,
+        plate_no: str | None,
+        label: str | None,
+        capacity: int | None,
+        update_label: bool,
+        update_capacity: bool,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        """Edit the vehicle's identifying and fleet details, preserving its lifecycle status."""
+        next_plate_no = plate_no.strip() if plate_no is not None else self.plate_no
+        next_label = (
+            (label.strip() if label is not None else None)
+            if update_label
+            else self.label
+        )
+        next_capacity = capacity if update_capacity else self.capacity
+        if not next_plate_no:
+            raise DomainError("Vehicle plate_no must not be empty")
+        if len(next_plate_no) > 32:
+            raise DomainError("Vehicle plate_no must be at most 32 characters")
+        if next_label is not None and len(next_label) > 120:
+            raise DomainError("Vehicle label must be at most 120 characters")
+        if next_capacity is not None and next_capacity < 1:
+            raise DomainError("Vehicle capacity must be a positive whole number")
+        next_label = next_label or None
+        if (next_plate_no, next_label, next_capacity) == (self.plate_no, self.label, self.capacity):
+            return
+        self.plate_no = next_plate_no
+        self.label = next_label
+        self.capacity = next_capacity
+        self.updated_at = clock.now()
+        self._record(
+            fleet_events.vehicle_details_updated(
+                vehicle_id=str(self.id),
+                organization_id=str(self.organization_id),
+                plate_no=self.plate_no,
+                label=self.label,
+                capacity=self.capacity,
+                occurred_at=clock.now(),
+                actor_id=actor_id,
+            )
+        )
+
     def deactivate(self, *, clock: Clock, actor_id: str | None = None) -> None:
         if self.status == VehicleStatus.INACTIVE:
             return

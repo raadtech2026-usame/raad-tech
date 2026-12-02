@@ -74,6 +74,31 @@ def vehicle_registered(
     )
 
 
+def vehicle_details_updated(
+    *,
+    vehicle_id: str,
+    organization_id: str,
+    plate_no: str,
+    label: str | None,
+    capacity: int | None,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="VehicleDetailsUpdated",
+        aggregate_type="Vehicle",
+        aggregate_id=vehicle_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "plate_no": plate_no,
+            "label": label,
+            "capacity": capacity,
+            "actor_id": actor_id,
+        },
+    )
+
+
 def vehicle_activated(
     *,
     vehicle_id: str,

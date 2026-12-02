@@ -63,6 +63,9 @@ class UpdateVehicleRequest(BaseModel):
     field must be given."""
 
     status: str | None = None
+    plate_no: str | None = None
+    label: str | None = None
+    capacity: int | None = None
 
 
 # --- Device -------------------------------------------------------------------------------

@@ -34,6 +34,17 @@ class RegisterVehicleCommand:
 
 
 @dataclass(frozen=True)
+class UpdateVehicleDetailsCommand:
+    vehicle_id: str
+    plate_no: str | None
+    label: str | None
+    capacity: int | None
+    update_label: bool
+    update_capacity: bool
+    actor: Principal
+
+
+@dataclass(frozen=True)
 class ActivateVehicleCommand:
     vehicle_id: str
     actor: Principal

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { AlertCircle, CheckCircle2, Plus, Radio, Search, Truck, Wrench } from "lucide-react";
+import { AlertCircle, CheckCircle2, Pencil, Plus, Radio, Search, Truck, Wrench } from "lucide-react";
 import { usePageHeader } from "../../../app/layout/PageHeaderContext";
 import { StatCard } from "../../../shared/components/StatCard/StatCard";
 import { usePaginatedQuery } from "../../../shared/hooks/usePaginatedQuery";
@@ -20,6 +20,7 @@ import { Button } from "../../../shared/components/Button/Button";
 import { Input } from "../../../shared/components/Input/Input";
 import { Skeleton } from "../../../shared/components/Skeleton/Skeleton";
 import { CreateVehicleForm } from "./CreateVehicleForm";
+import { EditVehicleForm } from "./EditVehicleForm";
 import { AssignToBusForm } from "../../transport-ops/staff/AssignToBusForm";
 import { VehicleCrewSection } from "../../transport-ops/staff/StaffSections";
 import { VehicleStudentRosterSection } from "./VehicleStudentRosterSection";
@@ -95,6 +96,7 @@ export function VehiclesPage() {
   const queryClient = useQueryClient();
 
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [addCrewOpen, setAddCrewOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
@@ -450,6 +452,16 @@ export function VehiclesPage() {
               )}
               {canManage && (
                 <>
+                  <Button
+                    variant="secondary"
+                    leadingIcon={<Pencil size={14} />}
+                    onClick={() => {
+                      setEditingVehicle(selectedVehicle);
+                      setSelectedVehicle(null);
+                    }}
+                  >
+                    Edit vehicle
+                  </Button>
                   {selectedVehicle.status !== "active" && (
                     <Button
                       variant="secondary"
@@ -488,6 +500,14 @@ export function VehiclesPage() {
       />
 
       <CreateVehicleForm open={createOpen} onClose={() => setCreateOpen(false)} />
+      <EditVehicleForm
+        vehicle={editingVehicle}
+        onClose={() => setEditingVehicle(null)}
+        onSaved={(vehicle) => {
+          setEditingVehicle(null);
+          setSelectedVehicle(vehicle);
+        }}
+      />
       {selectedVehicle && (
         <AssignToBusForm
           open={addCrewOpen}

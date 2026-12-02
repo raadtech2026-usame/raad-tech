@@ -110,6 +110,7 @@ from raad.modules.fleet_device.application.commands import (
     SuspendDeviceCommand,
     UnassignDeviceCommand,
     UpdateDeviceDetailsCommand,
+    UpdateVehicleDetailsCommand,
 )
 from raad.modules.fleet_device.application.ports import FleetDeviceUnitOfWork
 from raad.modules.fleet_device.application.queries import (
@@ -337,11 +338,11 @@ async def get_vehicle_device_assignment(
     "/{vehicle_id}",
     response_model=VehicleResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update a vehicle's status",
+    summary="Update vehicle details or status",
     description=(
-        "Org Admin (+RAAD in scope) (API Contracts §4.2/§4 uniform CRUD). Limited to the "
-        "`status` transitions the Application layer exposes — see `UpdateVehicleRequest`'s "
-        "docstring. Authorization resolves against the real seeded RBAC permission matrix "
+        "Org Admin (+RAAD in scope) (API Contracts §4.2/§4 uniform CRUD). Supports partial "
+        "updates to plate number, label, capacity, or lifecycle status. Authorization resolves "
+        "against the real seeded RBAC permission matrix "
         "— see `register_vehicle`'s note."
     ),
 )
@@ -354,6 +355,30 @@ async def update_vehicle(
     vehicle_service: VehicleApplicationService = Depends(get_vehicle_service),
     uow: FleetDeviceUnitOfWork = Depends(get_fleet_device_uow),
 ) -> VehicleResponse:
+    detail_fields = {"plate_no", "label", "capacity"}
+    detail_requested = bool(body.model_fields_set & detail_fields)
+    if detail_requested:
+        if body.status is not None:
+            raise ValidationError(
+                "Update vehicle details and status in separate requests.",
+                details={"fields": ["status", "plate_no", "label", "capacity"]},
+            )
+        if "plate_no" in body.model_fields_set and body.plate_no is None:
+            raise ValidationError("'plate_no' cannot be null.", details={"fields": ["plate_no"]})
+        vehicle = await vehicle_service.update_vehicle_details(
+            UpdateVehicleDetailsCommand(
+                vehicle_id=vehicle_id,
+                plate_no=body.plate_no,
+                label=body.label,
+                capacity=body.capacity,
+                update_label="label" in body.model_fields_set,
+                update_capacity="capacity" in body.model_fields_set,
+                actor=principal,
+            ),
+            uow=uow,
+        )
+        return _vehicle_dto_to_response(vehicle)
+
     if body.status is None:
         raise ValidationError(
             "'status' must be provided.", details={"fields": ["status"]}

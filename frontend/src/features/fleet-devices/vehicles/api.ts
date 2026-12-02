@@ -122,6 +122,28 @@ export async function updateVehicleStatus(id: string, status: VehicleStatus): Pr
   return toVehicle(wire);
 }
 
+export interface UpdateVehicleDetailsInput {
+  plateNo: string;
+  label: string | null;
+  capacity: number | null;
+}
+
+/** Edit the vehicle's plate, display name and seat capacity through `PATCH /vehicles/{id}`. */
+export async function updateVehicleDetails(
+  id: string,
+  input: UpdateVehicleDetailsInput,
+): Promise<Vehicle> {
+  const wire = await apiRequest<VehicleWire>(`/vehicles/${id}`, {
+    method: "PATCH",
+    body: {
+      plate_no: input.plateNo,
+      label: input.label,
+      capacity: input.capacity,
+    },
+  });
+  return toVehicle(wire);
+}
+
 export interface OrganizationOption {
   id: string;
   name: string;

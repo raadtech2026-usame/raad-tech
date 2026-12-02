@@ -53,6 +53,7 @@ from raad.modules.fleet_device.application.commands import (
     UnassignDeviceCommand,
     UpdateCameraCommand,
     UpdateDeviceDetailsCommand,
+    UpdateVehicleDetailsCommand,
 )
 from raad.modules.fleet_device.application.ports import (
     CameraSignalReport,
@@ -140,6 +141,24 @@ class VehicleApplicationService:
                 actor_id=command.actor.user_id,
             )
             uow.vehicles.add(vehicle)
+            uow.record_events(vehicle.pull_domain_events())
+            await uow.commit()
+            return vehicle_to_dto(vehicle)
+
+    async def update_vehicle_details(
+        self, command: UpdateVehicleDetailsCommand, *, uow: FleetDeviceUnitOfWork
+    ) -> VehicleDTO:
+        async with uow:
+            vehicle = await self._get_vehicle_or_raise(uow, command.vehicle_id)
+            vehicle.update_details(
+                plate_no=command.plate_no,
+                label=command.label,
+                capacity=command.capacity,
+                update_label=command.update_label,
+                update_capacity=command.update_capacity,
+                clock=self._clock,
+                actor_id=command.actor.user_id,
+            )
             uow.record_events(vehicle.pull_domain_events())
             await uow.commit()
             return vehicle_to_dto(vehicle)
