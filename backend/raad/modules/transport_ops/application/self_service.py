@@ -2001,6 +2001,10 @@ class SelfServiceApplicationService:
                 if existing is not None:
                     existing.transfer(clock=self._clock, actor_id=principal.user_id)
                     events += existing.pull_domain_events()
+                    # The database allows only one active assignment per student. Persist the
+                    # old row's status change before adding its replacement, or SQLAlchemy may
+                    # INSERT the new active row first and violate that partial unique index.
+                    await uow.flush_pending_changes()
 
                 new_asg = StudentAssignment.assign(
                     id=StudentAssignmentId(id_gen.new_id()),

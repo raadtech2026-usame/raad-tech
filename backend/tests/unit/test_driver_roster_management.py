@@ -195,11 +195,13 @@ class _InMemoryTrips:
 class _InMemoryAssignments:
     def __init__(self) -> None:
         self.by_id: dict[str, StudentAssignment] = {}
+        self.operations: list[str] = []
 
     async def get(self, asg_id):
         return self.by_id.get(str(asg_id))
 
     def add(self, asg: StudentAssignment) -> None:
+        self.operations.append(f"add:{asg.status.value}")
         self.by_id[str(asg.id)] = asg
 
     async def active_assignment_for_student(self, student_id):
@@ -252,6 +254,9 @@ class _FakeUow(TransportOpsUnitOfWork):
 
     async def commit(self):
         self.committed = True
+
+    async def flush_pending_changes(self):
+        self.student_assignments.operations.append("flush")
 
     async def rollback(self):
         return None
@@ -542,6 +547,7 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
             clock=self.clock,
         )
         self.uow.student_assignments.add(own_asg)
+        self.uow.student_assignments.operations.clear()
         moved = await self.self_service.driver_transfer_student(
             self.driver_principal,
             student_id=str(sib_id),
@@ -555,6 +561,11 @@ class DriverRosterManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(active_now.vehicle_id), BUS_OTHER_ID)
 
         self.assertEqual(moved[0].approval_status, DriverRosterApprovalStatus.APPLIED.value)
+        self.assertEqual(
+            self.uow.student_assignments.operations,
+            ["flush", "add:active"],
+            "the previous active assignment must be flushed before inserting its replacement",
+        )
 
     async def test_driver_sees_students_via_timetable_and_route_only_assignments(self) -> None:
         # Remove staff assignment so this second driver is linked ONLY via RouteTimetableEntry

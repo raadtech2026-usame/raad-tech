@@ -67,6 +67,15 @@ class TransportOpsUnitOfWork(UnitOfWork):
     The concrete implementation is `infra.repositories.SqlAlchemyTransportOpsUnitOfWork`.
     """
 
+    async def flush_pending_changes(self) -> None:
+        """Persist tracked changes inside the current transaction without committing.
+
+        Commands that replace a row protected by a partial unique index may need the old
+        row's status change written before inserting its replacement.
+        In-memory UoWs can keep the default no-op implementation.
+        """
+        return None
+
     students: StudentRepository
     parents: ParentRepository
     student_parents: StudentParentRepository

@@ -1979,3 +1979,8 @@ class SqlAlchemyTransportOpsUnitOfWork(SqlAlchemyUnitOfWork, TransportOpsUnitOfW
         self.incident_notes.flush_tracked_changes()
         self.driver_roster_changes.flush_tracked_changes()
         await super().commit()
+
+    async def flush_pending_changes(self) -> None:
+        """Flush tracked assignment mutations before a replacement active assignment is added."""
+        self.student_assignments.flush_tracked_changes()
+        await self.session.flush()
