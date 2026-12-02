@@ -366,6 +366,10 @@ ALLOWED_UNDOCUMENTED_EXTRAS: list[tuple[str, str, str]] = [
     ("POST", "/api/v1/me/incidents", "ADR-0061 - mobile self-service, self-scoped"),
     ("GET", "/api/v1/me/routes", "Driver self-service routes lookup for student stop assignment"),
     ("GET", "/api/v1/me/driver-students", "Driver self-service list students in organization for stop assignment"),
+    # 2026-12-02 user request: driver bus-scoped finance roster and receipt toggle in the
+    # existing ERP ledger; both paths role-check the driver and verify assigned bus ownership.
+    ("GET", "/api/v1/school-finance/driver-roster", "Driver bus-scoped current-period finance roster"),
+    ("PUT", "/api/v1/school-finance/driver-roster/{student_id}/paid", "Driver records or reverses own bus student's current-period receipt"),
     ("POST", "/api/v1/me/assign-student-stop", "Driver on-the-fly student stop geotagging and assignment"),
     ("GET", "/api/v1/me/trips/{trip_id}/attendance", "Driver student attendance checklist read"),
     ("POST", "/api/v1/me/trips/{trip_id}/attendance", "Driver student attendance checklist toggle/record"),
