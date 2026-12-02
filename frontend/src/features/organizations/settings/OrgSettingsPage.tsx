@@ -50,7 +50,7 @@ export function OrgSettingsPage() {
   });
 
   // Profile Form State
-  const [nameDraft, setNameDraft] = useState("");
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
 
   // Geofence & Transport State
   const [latitudeDraft, setLatitudeDraft] = useState<string>("");
@@ -123,7 +123,7 @@ export function OrgSettingsPage() {
   }
 
   const handleSaveProfile = () => {
-    const trimmed = nameDraft.trim();
+    const trimmed = (nameDraft ?? organization.name).trim();
     if (!trimmed) {
       toast.error("Invalid Name", "Organization name cannot be empty.");
       return;
@@ -198,7 +198,7 @@ export function OrgSettingsPage() {
               <CardBody>
                 <FormField label="School / Organization Name">
                   <Input
-                    value={nameDraft}
+                    value={nameDraft ?? organization.name}
                     onChange={(e) => setNameDraft(e.target.value)}
                     placeholder="Enter school name"
                   />
@@ -229,7 +229,7 @@ export function OrgSettingsPage() {
               <CardFooter className={styles.actions}>
                 <Button
                   loading={updateMutation.isPending}
-                  disabled={nameDraft.trim() === organization.name}
+                  disabled={(nameDraft ?? organization.name).trim() === organization.name}
                   onClick={handleSaveProfile}
                 >
                   Save Profile
