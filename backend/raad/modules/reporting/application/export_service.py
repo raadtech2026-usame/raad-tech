@@ -89,7 +89,9 @@ class ReportExportService:
                 f"{definition_key!r}"
             )
 
-        return await definition.build(request)
+        table = await definition.build(request)
+        table.organization_name = request.organization_name
+        return table
 
     async def export(
         self, *, definition_key: str, format: str, request: ReportRequest

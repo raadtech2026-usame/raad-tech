@@ -32,3 +32,5 @@ class ReportTable:
     numeric_columns: list[int] = field(default_factory=list)
     #: Optional totals row, rendered with emphasis at the foot of the table.
     total_row: list[str] | None = None
+    #: Optional organization heading shown on exported PDFs.
+    organization_name: str | None = None

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -161,10 +162,10 @@ class PdfReportRenderer(ReportRenderer):
         document = SimpleDocTemplate(
             buffer,
             pagesize=page_size,
-            leftMargin=14 * mm,
-            rightMargin=14 * mm,
-            topMargin=14 * mm,
-            bottomMargin=14 * mm,
+            leftMargin=16 * mm,
+            rightMargin=16 * mm,
+            topMargin=18 * mm,
+            bottomMargin=17 * mm,
             title=table.title,
             author="RAAD Platform",
         )
@@ -173,10 +174,21 @@ class PdfReportRenderer(ReportRenderer):
         title_style = ParagraphStyle(
             "RaadTitle",
             parent=styles["Title"],
-            fontSize=16,
+            fontSize=19,
+            leading=23,
             alignment=0,
-            spaceAfter=2,
+            spaceAfter=4,
             textColor=_BRAND_RGB,
+        )
+        organization_style = ParagraphStyle(
+            "RaadOrganization",
+            parent=styles["Normal"],
+            fontSize=10,
+            leading=13,
+            alignment=1,
+            fontName="Helvetica-Bold",
+            textColor=colors.HexColor("#344054"),
+            spaceAfter=4,
         )
         subtitle_style = ParagraphStyle(
             "RaadSubtitle",
@@ -197,37 +209,96 @@ class PdfReportRenderer(ReportRenderer):
             fontName="Helvetica-Bold",
         )
 
-        story: list = [Paragraph(table.title, title_style)]
+        story: list = []
+        if table.organization_name:
+            story.extend(
+                [
+                    Paragraph(_pdf_text(table.organization_name), organization_style),
+                    Spacer(1, 2),
+                ]
+            )
+        story.append(Paragraph(_pdf_text(table.title), title_style))
         if table.subtitle:
-            story.append(Paragraph(table.subtitle, subtitle_style))
+            story.append(Paragraph(_pdf_text(table.subtitle), subtitle_style))
         if table.metadata:
-            meta = "  ·  ".join(f"<b>{k}:</b> {v}" for k, v in table.metadata.items())
-            story.append(Paragraph(meta, subtitle_style))
+            meta = "  |  ".join(
+                f"<b>{escape(key)}:</b> {escape(value)}"
+                for key, value in table.metadata.items()
+            )
+            metadata_width = page_size[0] - document.leftMargin - document.rightMargin
+            metadata_box = Table(
+                [[Paragraph(meta, subtitle_style)]],
+                colWidths=[metadata_width],
+                hAlign="LEFT",
+            )
+            metadata_box.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F3F6FC")),
+                        ("BOX", (0, 0), (-1, -1), 0.7, _BORDER),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                    ]
+                )
+            )
+            story.append(metadata_box)
         story.append(Spacer(1, 6))
 
         # Every cell is a Paragraph so long text wraps inside its column instead of overflowing
         # the table — the single most common way a generated PDF table becomes unreadable.
-        data = [[Paragraph(h, header_style) for h in table.headers]]
-        data.extend([[Paragraph(_cell(c), cell_style) for c in row] for row in table.rows])
+        data = [[Paragraph(_pdf_text(header), header_style) for header in table.headers]]
+        section_rows: set[int] = set()
+        for row_index, row in enumerate(table.rows, start=1):
+            is_section = bool(
+                row and row[0] and row[0] == row[0].upper() and not any(row[1:])
+            )
+            if is_section:
+                section_rows.add(row_index)
+            data.append(
+                [
+                    Paragraph(
+                        f"<b>{_pdf_text(value)}</b>" if is_section else _pdf_text(value),
+                        cell_style,
+                    )
+                    for value in row
+                ]
+            )
         if table.total_row:
             data.append(
                 [
-                    Paragraph(f"<b>{c}</b>", cell_style)
+                    Paragraph(f"<b>{_pdf_text(c)}</b>", cell_style)
                     for c in table.total_row
                 ]
             )
 
+        usable_width = page_size[0] - document.leftMargin - document.rightMargin
         style_commands = [
             ("BACKGROUND", (0, 0), (-1, 0), _BRAND_RGB),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("GRID", (0, 0), (-1, -1), 0.4, _BORDER),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("BOX", (0, 0), (-1, -1), 0.9, colors.HexColor("#AAB9D0")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.35, _BORDER),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
             # Zebra striping over the body rows only (row 0 is the header).
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, _ZEBRA]),
         ]
+        for row_index in section_rows:
+            style_commands.extend(
+                [
+                    ("SPAN", (0, row_index), (-1, row_index)),
+                    (
+                        "BACKGROUND",
+                        (0, row_index),
+                        (-1, row_index),
+                        colors.HexColor("#EAF0FB"),
+                    ),
+                    ("TEXTCOLOR", (0, row_index), (-1, row_index), _BRAND_RGB),
+                ]
+            )
         for column in table.numeric_columns:
             style_commands.append(("ALIGN", (column, 1), (column, -1), "RIGHT"))
         if table.total_row:
@@ -235,7 +306,13 @@ class PdfReportRenderer(ReportRenderer):
                 ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F1F3F6"))
             )
 
-        pdf_table = Table(data, repeatRows=1, hAlign="LEFT")
+        pdf_table = Table(
+            data,
+            colWidths=_pdf_column_widths(table, usable_width),
+            repeatRows=1,
+            hAlign="LEFT",
+            splitByRow=1,
+        )
         pdf_table.setStyle(TableStyle(style_commands))
         story.append(pdf_table)
 
@@ -247,17 +324,54 @@ def _footer(canvas, document) -> None:
     """Page number plus generation timestamp on every page — what makes a printed report
     verifiable after it leaves the screen."""
     canvas.saveState()
+    page_width, page_height = document.pagesize
+    canvas.setStrokeColor(colors.HexColor("#D7E1F0"))
+    canvas.setLineWidth(0.65)
+    canvas.roundRect(
+        8 * mm, 8 * mm, page_width - 16 * mm, page_height - 16 * mm, 3 * mm
+    )
+    canvas.setStrokeColor(_BRAND_RGB)
+    canvas.setLineWidth(1.4)
+    canvas.line(
+        16 * mm,
+        page_height - 13 * mm,
+        page_width - 16 * mm,
+        page_height - 13 * mm,
+    )
     canvas.setFont("Helvetica", 7)
     canvas.setFillColor(colors.HexColor("#9BA5B7"))
     canvas.drawString(
         14 * mm,
-        8 * mm,
+        11 * mm,
         f"RAAD Platform · generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
     )
     canvas.drawRightString(
-        document.pagesize[0] - 14 * mm, 8 * mm, f"Page {document.page}"
+        document.pagesize[0] - 14 * mm, 11 * mm, f"Page {document.page}"
     )
     canvas.restoreState()
+
+
+def _pdf_text(value: object) -> str:
+    """Escape report values before passing them to ReportLab's XML-like Paragraph parser."""
+    return escape(_cell(value))
+
+
+def _pdf_column_widths(table: ReportTable, available_width: float) -> list[float]:
+    """Allocate page width by content while keeping long values inside the printable frame."""
+    if not table.headers:
+        return []
+    weights: list[float] = []
+    for index, header in enumerate(table.headers):
+        longest = len(str(header))
+        for row in table.rows:
+            if index < len(row):
+                longest = max(longest, len(_cell(row[index])))
+        weight = min(max(longest, 8), 30)
+        if index in table.numeric_columns:
+            weight = min(weight, 14)
+        weights.append(float(weight))
+    total = sum(weights)
+    return [available_width * weight / total for weight in weights]
 
 
 def _safe_sheet_name(title: str) -> str:

@@ -219,6 +219,7 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
   const [status, setStatus] = useState<ReportStatus | "">("");
   const [busy, setBusy] = useState<ReportFormat | null>(null);
   const [preview, setPreview] = useState<ReportTablePreview | null>(null);
+  const [previewParamsKey, setPreviewParamsKey] = useState<string | null>(null);
 
   function currentParams(): DownloadReportParams {
     return {
@@ -233,8 +234,17 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
   }
 
   const previewMutation = useMutation({
-    mutationFn: () => previewReport(definition.key, currentParams()),
-    onSuccess: (table) => setPreview(table),
+    mutationFn: async () => {
+      const params = currentParams();
+      return {
+        table: await previewReport(definition.key, params),
+        paramsKey: JSON.stringify(params),
+      };
+    },
+    onSuccess: ({ table, paramsKey }) => {
+      setPreview(table);
+      setPreviewParamsKey(paramsKey);
+    },
     onError: (error) => {
       toast.error("Preview failed", error instanceof Error ? error.message : "Please try again.");
     },
@@ -277,6 +287,7 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
         : null;
 
   const filterSummaryItems: ReportFilterSummaryItem[] = [];
+  const currentPreview = previewParamsKey === JSON.stringify(currentParams()) ? preview : null;
   const isAttendance = definition.key === "org.student_attendance";
   const statusOptions = isAttendance ? ATTENDANCE_STATUS_OPTIONS : STATUS_OPTIONS;
 
@@ -389,13 +400,13 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
         >
           View
         </Button>
-        <ExportActions busy={busy} enabled={preview !== null} onExport={(format, print) => void run(format, print)} />
+        <ExportActions busy={busy} enabled={currentPreview !== null} onExport={(format, print) => void run(format, print)} />
       </div>
 
-      {preview && (
+      {currentPreview && (
         <div className={styles.previewSection}>
           <div className={styles.sectionLabel}>Report preview</div>
-          <ReportPreviewDocument preview={preview} period={periodLabel} filters={filterSummaryItems} />
+          <ReportPreviewDocument preview={currentPreview} period={periodLabel} filters={filterSummaryItems} />
         </div>
       )}
     </div>

@@ -83,6 +83,8 @@ class ReportRequest:
     #: already uses for its own `Payment -> Invoice -> Subscription -> Plan` join.
     billing_cycle: str | None = None
     scope: TenantRegionScope | None = None
+    #: Resolved by the API for organization-specific PDF branding; never supplied by the caller.
+    organization_name: str | None = None
 
 
 class ReportBuilder(Protocol):

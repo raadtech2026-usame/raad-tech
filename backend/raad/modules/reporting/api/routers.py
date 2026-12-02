@@ -40,6 +40,9 @@ from raad.core.tenancy.scope import TenantRegionScope
 from raad.interfaces.http.deps import get_container, get_scope
 from raad.modules.reporting.application.catalog import ReportCatalog, ReportRequest
 from raad.modules.reporting.application.export_service import ReportExportService
+from raad.modules.organization.application.ports import OrganizationUnitOfWork
+from raad.modules.organization.application.queries import GetOrganizationByIdQuery
+from raad.modules.organization.application.services import OrganizationApplicationService
 
 from raad.core.security.permissions import Permission
 from raad.core.tenancy.principal import Principal
@@ -160,6 +163,40 @@ class ReportTableResponse(BaseModel):
     total_row: list[str] | None
 
 
+async def _organization_name_for_pdf(
+    *,
+    definition_key: str,
+    principal: Principal,
+    platform_organization_id: str | None,
+    scope: TenantRegionScope,
+    container: Container,
+) -> str | None:
+    """Resolve trusted report branding from the same tenant scope as the report data."""
+    catalog: ReportCatalog = container.resolve(ReportCatalog)
+    definition = catalog.get(definition_key)
+    if definition is None:
+        return None
+    if definition.scope == "organization":
+        organization_id = principal.org_id
+    elif "organization_id" in definition.accepts:
+        organization_id = platform_organization_id
+    else:
+        organization_id = None
+    if not organization_id:
+        return None
+
+    organization_uow: OrganizationUnitOfWork = container.resolve(OrganizationUnitOfWork)
+    organization_uow.scope = scope
+    organization_service: OrganizationApplicationService = container.resolve(
+        OrganizationApplicationService
+    )
+    organization = await organization_service.get_organization_by_id(
+        GetOrganizationByIdQuery(organization_id=organization_id),
+        uow=organization_uow,
+    )
+    return organization.name
+
+
 @reports_router.get(
     "/catalog",
     response_model=list[ReportDefinitionResponse],
@@ -234,6 +271,17 @@ async def export_report(
     container: Container = Depends(get_container),
 ) -> Response:
     export_service: ReportExportService = container.resolve(ReportExportService)
+    organization_name = (
+        await _organization_name_for_pdf(
+            definition_key=definition_key,
+            principal=principal,
+            platform_organization_id=organization_id,
+            scope=scope,
+            container=container,
+        )
+        if format == "pdf"
+        else None
+    )
     rendered = await export_service.export(
         definition_key=definition_key,
         format=format,
@@ -252,6 +300,7 @@ async def export_report(
             subscription_status=subscription_status,
             billing_cycle=billing_cycle,
             scope=scope,
+            organization_name=organization_name,
         ),
     )
     return Response(

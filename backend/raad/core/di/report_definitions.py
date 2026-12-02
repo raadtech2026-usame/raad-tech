@@ -1130,8 +1130,50 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             school_erp_uow=school_erp_uow,
             transport_ops_uow=transport_ops_uow,
         )
+
+        # Show each family's current bus even when the report is not narrowed to one bus.
+        # The invoice DTO intentionally has no vehicle field (the invoice is historical); the
+        # report's vehicle column is a current transportation lookup, just like the optional
+        # vehicle filter in list_parent_invoices.
+        assignment_service: StudentAssignmentApplicationService = container.resolve(
+            StudentAssignmentApplicationService
+        )
+        student_parent_service: StudentParentApplicationService = container.resolve(
+            StudentParentApplicationService
+        )
+        transport_uow = _scoped(container, TransportOpsUnitOfWork, request)
+        assignments: list = []
+        assignment_page = 1
+        while len(assignments) < _MAX_ROWS:
+            page_size = min(MAX_PAGE_SIZE, _MAX_ROWS - len(assignments))
+            assignment_result = await assignment_service.list_student_assignments(
+                ListStudentAssignmentsQuery(
+                    page_request=OffsetPageRequest(page=assignment_page, page_size=page_size),
+                    filters=[FilterCondition(field="status", op="eq", value="active")],
+                ),
+                uow=transport_uow,
+            )
+            assignments.extend(assignment_result.data)
+            if len(assignment_result.data) < page_size:
+                break
+            assignment_page += 1
+        links = await student_parent_service.list_links_for_students(
+            [assignment.student_id for assignment in assignments], uow=transport_uow
+        )
+        assignment_by_student = {
+            assignment.student_id: assignment for assignment in assignments
+        }
+        parent_vehicle: dict[str, str] = {}
+        for link in links:
+            assignment = assignment_by_student.get(link.student_id)
+            if assignment and assignment.vehicle_id:
+                parent_vehicle.setdefault(link.parent_id, assignment.vehicle_id)
+        vehicle_names = await _vehicle_names(
+            container, request, set(parent_vehicle.values())
+        )
         rows = [
             [
+                _vehicle_label(vehicle_names, parent_vehicle.get(row.parent_id)),
                 row.parent_name,
                 str(row.children_count),
                 row.period,
@@ -1159,13 +1201,17 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             )
         return ReportTable(
             title="Parent Invoice Report",
-            subtitle="Every real Parent Invoice in scope",
-            headers=["Parent", "Children", "Period", "Invoice", "Amount", "Paid", "Receivable", "Status"],
+            subtitle="Parent invoices with each family's current bus assignment",
+            headers=[
+                "Vehicle", "Parent", "Children", "Period", "Invoice", "Amount",
+                "Paid", "Receivable", "Status",
+            ],
             rows=rows,
             metadata=metadata,
-            numeric_columns=[4, 5, 6],
+            numeric_columns=[5, 6, 7],
             total_row=[
-                "TOTAL", "", "", "", f"{billed:.2f}", f"{paid:.2f}", f"{outstanding:.2f}", "",
+                "", "TOTAL", "", "", "", f"{billed:.2f}", f"{paid:.2f}",
+                f"{outstanding:.2f}", "",
             ],
         )
 
@@ -1382,8 +1428,6 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
 
         rows: list[list[str]] = [["INCOME", "", ""]]
         rows.append(["Student income", "", report.student_income])
-        for item in report.income_by_student:
-            rows.append([f"  {item.full_name}", item.parent_name, item.amount])
         rows.append(["Daily income", "", report.daily_income])
         for entry in report.daily_entries:
             rows.append([f"  {entry.occurred_on.isoformat()}", entry.description or "—", entry.amount])
