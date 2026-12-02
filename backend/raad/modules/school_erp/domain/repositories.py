@@ -99,6 +99,8 @@ class VehicleBillingSummary:
 
     vehicle_id: str | None
     student_count: int
+    paid_student_count: int
+    unpaid_student_count: int
     billed_amount: Decimal
     outstanding_amount: Decimal
 

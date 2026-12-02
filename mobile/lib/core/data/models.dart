@@ -317,6 +317,99 @@ class DriverStudentOption {
   }
 }
 
+class DriverFinanceStudent {
+  final String studentId;
+  final String fullName;
+  final String vehicleId;
+  final String? vehicleLabel;
+  final String? parentName;
+  final String period;
+  final String currency;
+  final String? monthlyFee;
+  final String billedAmount;
+  final String paidAmount;
+  final String balanceDue;
+  final String? invoiceId;
+  final bool isPaid;
+  final bool canUnmarkPaid;
+
+  const DriverFinanceStudent({
+    required this.studentId,
+    required this.fullName,
+    required this.vehicleId,
+    this.vehicleLabel,
+    this.parentName,
+    required this.period,
+    required this.currency,
+    this.monthlyFee,
+    required this.billedAmount,
+    required this.paidAmount,
+    required this.balanceDue,
+    this.invoiceId,
+    required this.isPaid,
+    required this.canUnmarkPaid,
+  });
+
+  factory DriverFinanceStudent.fromJson(Map<String, dynamic> json) =>
+      DriverFinanceStudent(
+        studentId: json['student_id'] as String? ?? '',
+        fullName: json['full_name'] as String? ?? '',
+        vehicleId: json['vehicle_id'] as String? ?? '',
+        vehicleLabel: json['vehicle_label'] as String?,
+        parentName: json['parent_name'] as String?,
+        period: json['period'] as String? ?? '',
+        currency: json['currency'] as String? ?? 'USD',
+        monthlyFee: json['monthly_fee'] as String?,
+        billedAmount: json['billed_amount'] as String? ?? '0.00',
+        paidAmount: json['paid_amount'] as String? ?? '0.00',
+        balanceDue: json['balance_due'] as String? ?? '0.00',
+        invoiceId: json['invoice_id'] as String?,
+        isPaid: json['is_paid'] as bool? ?? false,
+        canUnmarkPaid: json['can_unmark_paid'] as bool? ?? false,
+      );
+}
+
+class DriverFinanceRoster {
+  final String period;
+  final List<DriverFinanceStudent> students;
+  final int studentCount;
+  final int billableCount;
+  final int paidCount;
+  final int unpaidCount;
+  final Map<String, Map<String, String>> amountsByCurrency;
+
+  const DriverFinanceRoster({
+    required this.period,
+    required this.students,
+    required this.studentCount,
+    required this.billableCount,
+    required this.paidCount,
+    required this.unpaidCount,
+    required this.amountsByCurrency,
+  });
+
+  factory DriverFinanceRoster.fromJson(Map<String, dynamic> json) {
+    final totals = json['totals'] as Map<String, dynamic>? ?? const {};
+    final rawAmounts =
+        totals['amounts_by_currency'] as Map<String, dynamic>? ?? const {};
+    return DriverFinanceRoster(
+      period: json['period'] as String? ?? '',
+      students: _list(json['students'], DriverFinanceStudent.fromJson),
+      studentCount: totals['student_count'] as int? ?? 0,
+      billableCount: totals['billable_count'] as int? ?? 0,
+      paidCount: totals['paid_count'] as int? ?? 0,
+      unpaidCount: totals['unpaid_count'] as int? ?? 0,
+      amountsByCurrency: {
+        for (final entry in rawAmounts.entries)
+          entry.key: {
+            for (final amount in (entry.value as Map<String, dynamic>).entries)
+              amount.key: amount.value as String? ?? '0.00',
+          },
+      },
+    );
+  }
+}
+
 List<T> _list<T>(Object? json, T Function(Map<String, dynamic>) convert) {
   return [
     for (final item in (json as List? ?? const []))

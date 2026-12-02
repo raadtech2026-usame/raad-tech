@@ -87,6 +87,35 @@ export interface DriverStudentOption {
   parentPhone: string | null;
 }
 
+export interface DriverFinanceStudent {
+  studentId: string;
+  fullName: string;
+  vehicleId: string;
+  vehicleLabel: string | null;
+  parentName: string | null;
+  period: string;
+  currency: string;
+  monthlyFee: string | null;
+  billedAmount: string;
+  paidAmount: string;
+  balanceDue: string;
+  invoiceId: string | null;
+  isPaid: boolean;
+  canUnmarkPaid: boolean;
+}
+
+export interface DriverFinanceRoster {
+  period: string;
+  students: DriverFinanceStudent[];
+  totals: {
+    studentCount: number;
+    billableCount: number;
+    paidCount: number;
+    unpaidCount: number;
+    amountsByCurrency: Record<string, { billedAmount: string; paidAmount: string; balanceDue: string }>;
+  };
+}
+
 export interface DriverParentLookupChild {
   studentId: string;
   fullName: string;
@@ -492,6 +521,62 @@ export async function listDriverStudents(vehicleId?: string): Promise<DriverStud
     parentName: r.parent_name ?? null,
     parentPhone: r.parent_phone ?? null,
   }));
+}
+
+function toDriverFinanceRoster(w: {
+  period: string;
+  students: Array<{
+    student_id: string; full_name: string; vehicle_id: string; vehicle_label: string | null;
+    parent_name: string | null; period: string; currency: string; monthly_fee: string | null;
+    billed_amount: string; paid_amount: string; balance_due: string; invoice_id: string | null;
+    is_paid: boolean; can_unmark_paid: boolean;
+  }>;
+  totals: {
+    student_count: number; billable_count: number; paid_count: number; unpaid_count: number;
+    amounts_by_currency: Record<string, { billed_amount: string; paid_amount: string; balance_due: string }>;
+  };
+}): DriverFinanceRoster {
+  return {
+    period: w.period,
+    students: w.students.map((s) => ({
+      studentId: s.student_id, fullName: s.full_name, vehicleId: s.vehicle_id,
+      vehicleLabel: s.vehicle_label, parentName: s.parent_name, period: s.period,
+      currency: s.currency, monthlyFee: s.monthly_fee, billedAmount: s.billed_amount,
+      paidAmount: s.paid_amount, balanceDue: s.balance_due, invoiceId: s.invoice_id,
+      isPaid: s.is_paid, canUnmarkPaid: s.can_unmark_paid,
+    })),
+    totals: {
+      studentCount: w.totals.student_count, billableCount: w.totals.billable_count,
+      paidCount: w.totals.paid_count, unpaidCount: w.totals.unpaid_count,
+      amountsByCurrency: Object.fromEntries(Object.entries(w.totals.amounts_by_currency).map(([currency, x]) => [currency, {
+        billedAmount: x.billed_amount, paidAmount: x.paid_amount, balanceDue: x.balance_due,
+      }])),
+    },
+  };
+}
+
+export async function getDriverFinanceRoster(vehicleId?: string): Promise<DriverFinanceRoster> {
+  const suffix = vehicleId ? `?vehicle_id=${encodeURIComponent(vehicleId)}` : "";
+  const wire = await apiRequest<Parameters<typeof toDriverFinanceRoster>[0]>(
+    `/school-finance/driver-roster${suffix}`,
+  );
+  return toDriverFinanceRoster(wire);
+}
+
+export async function setDriverStudentPaid(input: {
+  studentId: string; vehicleId: string; paid: boolean;
+}): Promise<DriverFinanceStudent> {
+  const wire = await apiRequest<Parameters<typeof toDriverFinanceRoster>[0]["students"][number]>(
+    `/school-finance/driver-roster/${input.studentId}/paid`,
+    { method: "PUT", body: { vehicle_id: input.vehicleId, paid: input.paid } },
+  );
+  return toDriverFinanceRoster({
+    period: wire.period,
+    students: [wire],
+    totals: { student_count: 1, billable_count: wire.billed_amount === "0.00" ? 0 : 1,
+      paid_count: wire.is_paid ? 1 : 0, unpaid_count: !wire.is_paid && wire.billed_amount !== "0.00" ? 1 : 0,
+      amounts_by_currency: {} },
+  }).students[0];
 }
 
 export async function assignStudentStop(input: {

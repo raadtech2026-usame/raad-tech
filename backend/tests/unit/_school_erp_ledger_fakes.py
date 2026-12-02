@@ -140,7 +140,7 @@ def invoices_for_student(invoices, student_id) -> list[ParentInvoice]:
 
 
 def summarise_lines_by_vehicle(invoices, *, start: date, end: date) -> list[VehicleBillingSummary]:
-    buckets: dict[str | None, list] = {}
+    buckets: dict[str | None, dict[str, list]] = {}
     for invoice in invoices:
         if invoice.status is ParentInvoiceStatus.CANCELLED:
             continue
@@ -148,15 +148,36 @@ def summarise_lines_by_vehicle(invoices, *, start: date, end: date) -> list[Vehi
             continue
         for line in invoice.lines:
             key = str(line.vehicle_id) if line.vehicle_id else None
-            buckets.setdefault(key, []).append(line)
+            student_lines = buckets.setdefault(key, {}).setdefault(str(line.student_id), [])
+            student_lines.append(line)
     return [
         VehicleBillingSummary(
             vehicle_id=vehicle_id,
-            student_count=len({str(line.student_id) for line in lines}),
-            billed_amount=sum((line.amount.amount for line in lines), _ZERO),
-            outstanding_amount=sum((line.balance_due for line in lines), _ZERO),
+            student_count=len(students),
+            paid_student_count=len(
+                {
+                    student_id
+                    for student_id, lines in students.items()
+                    if sum((line.amount.amount for line in lines), _ZERO) > 0
+                    and sum((line.balance_due for line in lines), _ZERO) == 0
+                }
+            ),
+            unpaid_student_count=len(
+                {
+                    student_id
+                    for student_id, lines in students.items()
+                    if sum((line.amount.amount for line in lines), _ZERO) > 0
+                    and sum((line.balance_due for line in lines), _ZERO) > 0
+                }
+            ),
+            billed_amount=sum(
+                (line.amount.amount for lines in students.values() for line in lines), _ZERO
+            ),
+            outstanding_amount=sum(
+                (line.balance_due for lines in students.values() for line in lines), _ZERO
+            ),
         )
-        for vehicle_id, lines in buckets.items()
+        for vehicle_id, students in buckets.items()
     ]
 
 

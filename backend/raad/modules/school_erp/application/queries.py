@@ -811,6 +811,9 @@ class VehicleFinanceReportDTO:
     net_amount: str
     billed_amount: str
     outstanding_amount: str
+    billed_student_count: int
+    paid_student_count: int
+    unpaid_student_count: int
     income_by_student: list[VehicleStudentIncomeDTO]
     income_by_parent: list[VehicleParentIncomeDTO]
     daily_entries: list[IncomeDTO]

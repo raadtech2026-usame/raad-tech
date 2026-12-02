@@ -2346,6 +2346,11 @@ class ParentFinanceApplicationService:
             net_amount=_money(total_income - total_expenses),
             billed_amount=_money(billing.billed_amount if billing else _ZERO),
             outstanding_amount=_money(billing.outstanding_amount if billing else _ZERO),
+            billed_student_count=(
+                billing.paid_student_count + billing.unpaid_student_count if billing else 0
+            ),
+            paid_student_count=billing.paid_student_count if billing else 0,
+            unpaid_student_count=billing.unpaid_student_count if billing else 0,
             income_by_student=sorted(
                 (
                     VehicleStudentIncomeDTO(

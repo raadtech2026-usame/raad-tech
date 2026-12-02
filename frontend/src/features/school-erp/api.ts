@@ -144,6 +144,9 @@ export interface VehicleFinanceReport {
   netAmount: string;
   billedAmount: string;
   outstandingAmount: string;
+  billedStudentCount: number;
+  paidStudentCount: number;
+  unpaidStudentCount: number;
   incomeByStudent: { studentId: string; fullName: string; parentId: string; parentName: string; amount: string }[];
   incomeByParent: { parentId: string; fullName: string; amount: string }[];
   dailyEntries: LedgerEntry[];
@@ -379,6 +382,9 @@ export async function getVehicleFinanceReport(
     net_amount: string;
     billed_amount: string;
     outstanding_amount: string;
+    billed_student_count: number;
+    paid_student_count: number;
+    unpaid_student_count: number;
     income_by_student: { student_id: string; full_name: string; parent_id: string; parent_name: string; amount: string }[];
     income_by_parent: { parent_id: string; full_name: string; amount: string }[];
     daily_entries: LedgerWire[];
@@ -399,6 +405,9 @@ export async function getVehicleFinanceReport(
     netAmount: w.net_amount,
     billedAmount: w.billed_amount,
     outstandingAmount: w.outstanding_amount,
+    billedStudentCount: w.billed_student_count,
+    paidStudentCount: w.paid_student_count,
+    unpaidStudentCount: w.unpaid_student_count,
     incomeByStudent: w.income_by_student.map((r) => ({
       studentId: r.student_id,
       fullName: r.full_name,

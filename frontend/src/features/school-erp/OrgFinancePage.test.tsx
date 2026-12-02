@@ -255,6 +255,7 @@ describe("OrgFinancePage", () => {
       vehicleId: "bus-1", start: "2026-09-01", end: "2026-09-30", currency: "USD",
       studentIncome: "40.00", dailyIncome: "55.00", otherIncome: "100.00", totalIncome: "195.00",
       totalExpenses: "45.00", netAmount: "150.00", billedAmount: "90.00", outstandingAmount: "50.00",
+      billedStudentCount: 2, paidStudentCount: 1, unpaidStudentCount: 1,
       incomeByStudent: [
         { studentId: "student-1", fullName: "Amina Hassan", parentId: "parent-1", parentName: "Fatima Ali", amount: "20.00" },
       ],
@@ -278,6 +279,7 @@ describe("OrgFinancePage", () => {
 
     await user.click(within(row).getByRole("button", { name: "View" }));
     const drawer = await screen.findByRole("dialog");
+    expect(await within(drawer).findByText(/1 paid \/ 1 unpaid students/)).toBeInTheDocument();
     expect(await within(drawer).findByText("Amina Hassan")).toBeInTheDocument();
     expect(getVehicleFinanceReport).toHaveBeenCalledWith("bus-1", start, end);
   });

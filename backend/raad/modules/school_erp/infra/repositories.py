@@ -1261,10 +1261,10 @@ class SqlAlchemyParentInvoiceRepository(
         line = ParentInvoiceLineModel
         invoice = self.model
         outstanding = func.greatest(line.amount - line.amount_paid, 0)
-        statement = self._apply_scope(
+        per_student = self._apply_scope(
             select(
-                line.vehicle_id,
-                func.count(func.distinct(line.student_id)).label("student_count"),
+                line.vehicle_id.label("vehicle_id"),
+                line.student_id.label("student_id"),
                 func.coalesce(func.sum(line.amount), 0).label("billed_amount"),
                 func.coalesce(func.sum(outstanding), 0).label("outstanding_amount"),
             )
@@ -1277,13 +1277,34 @@ class SqlAlchemyParentInvoiceRepository(
                 invoice.invoice_date <= end,
                 line.deleted_at.is_(None),
             )
-            .group_by(line.vehicle_id)
-        )
+            .group_by(line.vehicle_id, line.student_id)
+        ).subquery()
+        student_due = per_student.c.outstanding_amount
+        statement = select(
+            per_student.c.vehicle_id,
+            func.count(func.distinct(per_student.c.student_id)).label("student_count"),
+            func.count(
+                case(
+                    ((per_student.c.billed_amount > 0) & (student_due == 0), 1),
+                    else_=None,
+                )
+            ).label("paid_student_count"),
+            func.count(
+                case(
+                    ((per_student.c.billed_amount > 0) & (student_due > 0), 1),
+                    else_=None,
+                )
+            ).label("unpaid_student_count"),
+            func.coalesce(func.sum(per_student.c.billed_amount), 0).label("billed_amount"),
+            func.coalesce(func.sum(student_due), 0).label("outstanding_amount"),
+        ).group_by(per_student.c.vehicle_id)
         rows = (await self._session.execute(statement)).all()
         return [
             VehicleBillingSummary(
                 vehicle_id=_char(row.vehicle_id),
                 student_count=int(row.student_count or 0),
+                paid_student_count=int(row.paid_student_count or 0),
+                unpaid_student_count=int(row.unpaid_student_count or 0),
                 billed_amount=_dec(row.billed_amount),
                 outstanding_amount=_dec(row.outstanding_amount),
             )

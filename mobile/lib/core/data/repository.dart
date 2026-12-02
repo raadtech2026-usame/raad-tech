@@ -141,6 +141,26 @@ class RaadRepository {
     }
   }
 
+  Future<DriverFinanceRoster> getDriverFinanceRoster([String? vehicleId]) async {
+    final query = (vehicleId != null && vehicleId.isNotEmpty)
+        ? '?vehicle_id=${Uri.encodeComponent(vehicleId)}'
+        : '';
+    final json = await _client.get('/school-finance/driver-roster$query');
+    return DriverFinanceRoster.fromJson(json);
+  }
+
+  Future<DriverFinanceStudent> setDriverStudentPaid({
+    required String studentId,
+    required String vehicleId,
+    required bool paid,
+  }) async {
+    final json = await _client.put(
+      '/school-finance/driver-roster/$studentId/paid',
+      body: {'vehicle_id': vehicleId, 'paid': paid},
+    );
+    return DriverFinanceStudent.fromJson(json);
+  }
+
   Future<void> startTrip(String tripId) => _client.post('/trips/$tripId/start');
 
   Future<void> endTrip(String tripId) => _client.post('/trips/$tripId/end');
@@ -490,6 +510,12 @@ final driverRoutesProvider = FutureProvider.autoDispose<List<DriverRouteOption>>
 
 final driverStudentsProvider = FutureProvider.autoDispose<List<DriverStudentOption>>(
   (ref) => ref.watch(repositoryProvider).getDriverStudents(),
+);
+
+final driverFinanceProvider =
+    FutureProvider.autoDispose.family<DriverFinanceRoster, String?>(
+  (ref, vehicleId) =>
+      ref.watch(repositoryProvider).getDriverFinanceRoster(vehicleId),
 );
 
 final driverVehiclesProvider = FutureProvider.autoDispose<List<Vehicle>>(

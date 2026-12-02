@@ -8,6 +8,8 @@ vi.mock("./api", () => ({
   listDriverVehicles: vi.fn(),
   listDriverTransferTargetVehicles: vi.fn(),
   listDriverStudents: vi.fn(),
+  getDriverFinanceRoster: vi.fn(),
+  setDriverStudentPaid: vi.fn(),
   listMyDriverRosterChanges: vi.fn(),
   listDriverRoutes: vi.fn(),
   lookupDriverParentByPhone: vi.fn(),
@@ -58,6 +60,25 @@ describe("DriverStudentsPage", () => {
       },
     ]);
     vi.mocked(api.listMyDriverRosterChanges).mockResolvedValue([]);
+    vi.mocked(api.getDriverFinanceRoster).mockResolvedValue({
+      period: "2026-12",
+      students: [{
+        studentId: "01JSTU1", fullName: "Amina Hassan", vehicleId: "01JBUS1",
+        vehicleLabel: "Bus 1", parentName: "Halima Ali", period: "2026-12", currency: "USD",
+        monthlyFee: "25.00", billedAmount: "25.00", paidAmount: "0.00", balanceDue: "25.00",
+        invoiceId: "01JINV1", isPaid: false, canUnmarkPaid: false,
+      }],
+      totals: {
+        studentCount: 1, billableCount: 1, paidCount: 0, unpaidCount: 1,
+        amountsByCurrency: { USD: { billedAmount: "25.00", paidAmount: "0.00", balanceDue: "25.00" } },
+      },
+    });
+    vi.mocked(api.setDriverStudentPaid).mockResolvedValue({
+      studentId: "01JSTU1", fullName: "Amina Hassan", vehicleId: "01JBUS1",
+      vehicleLabel: "Bus 1", parentName: "Halima Ali", period: "2026-12", currency: "USD",
+      monthlyFee: "25.00", billedAmount: "25.00", paidAmount: "25.00", balanceDue: "0.00",
+      invoiceId: "01JINV1", isPaid: true, canUnmarkPaid: true,
+    });
     vi.mocked(api.listDriverRoutes).mockResolvedValue([
       { id: "01JROUTE1", name: "KM4", stopCount: 0, stops: [] },
     ]);
@@ -89,6 +110,7 @@ describe("DriverStudentsPage", () => {
     });
 
     renderPage();
+    await screen.findByRole("button", { name: "Mark paid" });
     expect(await screen.findByText("Amina Hassan")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /add student/i }));
@@ -104,5 +126,20 @@ describe("DriverStudentsPage", () => {
       { timeout: 2500 },
     );
     expect(screen.getByText(/Hal Qoys = Hal Bas/)).toBeInTheDocument();
+  });
+
+  it("records a paid click only for the student's assigned bus and shows monthly finance", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "Mark paid" });
+    expect((await screen.findAllByText((_, node) => node?.textContent?.includes("USD 0.00 / 25.00") ?? false)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/0 paid \/ 1 unpaid/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mark paid" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(api.setDriverStudentPaid).mock.calls[0]?.[0]).toEqual({
+        studentId: "01JSTU1", vehicleId: "01JBUS1", paid: true,
+      });
+    });
   });
 });

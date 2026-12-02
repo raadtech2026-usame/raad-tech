@@ -243,7 +243,7 @@ export function VehicleFinanceSection({
               <p className={styles.muted}>
                 Billed to this bus&apos;s students in the period:{" "}
                 {formatAmount(report.data.billedAmount, report.data.currency)} · still owed{" "}
-                {formatAmount(report.data.outstandingAmount, report.data.currency)}.
+                {formatAmount(report.data.outstandingAmount, report.data.currency)} · {report.data.paidStudentCount} paid / {report.data.unpaidStudentCount} unpaid students.
               </p>
             </div>
           ) : null

@@ -518,6 +518,35 @@ class VehicleIncomeTests(_Base):
         self.assertEqual(len(report.other_entries), 1)
         self.assertEqual(report.expenses_by_category, {"": "45.00"})
         self.assertEqual((report.billed_amount, report.outstanding_amount), ("80.00", "20.00"))
+        self.assertEqual(
+            (report.billed_student_count, report.paid_student_count, report.unpaid_student_count),
+            (2, 0, 2),
+        )
+
+    async def test_a_student_with_one_paid_and_one_unpaid_invoice_counts_as_unpaid(self) -> None:
+        september = await self._bill(PARENT_A, "40.00", period="2026-09")
+        await self._bill(PARENT_A, "40.00", period="2026-10")
+        await self._pay(
+            september.id,
+            "40.00",
+            on=date(2026, 9, 12),
+            only={STUDENT_A1: "40.00"},
+        )
+
+        report = await self.parent_finance.get_vehicle_finance_report(
+            BUS_1,
+            start=date(2026, 9, 1),
+            end=date(2026, 10, 31),
+            school_erp_uow=self.uow,
+            transport_ops_uow=self.tuow,
+        )
+
+        # The count is by student balance across the range: Mohamed has a paid September
+        # invoice but an unpaid October invoice, so he is unpaid overall.
+        self.assertEqual(
+            (report.billed_student_count, report.paid_student_count, report.unpaid_student_count),
+            (2, 0, 2),
+        )
 
     async def test_an_inverted_date_range_is_refused(self) -> None:
         with self.assertRaises(DomainError):

@@ -289,6 +289,7 @@ class ParentInvoiceRepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.billed_amount, Decimal("100.00"))
         self.assertEqual(row.outstanding_amount, Decimal("50.00"))
         self.assertEqual(row.student_count, 2)
+        self.assertEqual((row.paid_student_count, row.unpaid_student_count), (1, 1))
         self.assertIs(reloaded.status, ParentInvoiceStatus.PARTIAL)
         self.assertEqual(
             {str(l.student_id): l.amount_paid for l in reloaded.lines},

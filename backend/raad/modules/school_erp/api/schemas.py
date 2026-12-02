@@ -683,6 +683,48 @@ class StudentFinanceResponse(BaseModel):
     monthly_fee_currency: str | None = None
 
 
+class DriverFinanceStudentResponse(BaseModel):
+    student_id: str
+    full_name: str
+    vehicle_id: str
+    vehicle_label: str | None = None
+    parent_name: str | None = None
+    period: str
+    currency: str
+    monthly_fee: str | None = None
+    billed_amount: str
+    paid_amount: str
+    balance_due: str
+    invoice_id: str | None = None
+    is_paid: bool
+    can_unmark_paid: bool
+
+
+class DriverFinanceTotalsResponse(BaseModel):
+    student_count: int
+    billable_count: int
+    paid_count: int
+    unpaid_count: int
+    amounts_by_currency: dict[str, "DriverFinanceCurrencyTotalsResponse"]
+
+
+class DriverFinanceCurrencyTotalsResponse(BaseModel):
+    billed_amount: str
+    paid_amount: str
+    balance_due: str
+
+
+class DriverFinanceRosterResponse(BaseModel):
+    period: str
+    students: list[DriverFinanceStudentResponse]
+    totals: DriverFinanceTotalsResponse
+
+
+class SetDriverStudentPaidRequest(BaseModel):
+    vehicle_id: str
+    paid: bool
+
+
 class VehicleStudentIncomeResponse(BaseModel):
     student_id: str
     full_name: str
@@ -710,6 +752,9 @@ class VehicleFinanceReportResponse(BaseModel):
     net_amount: str
     billed_amount: str
     outstanding_amount: str
+    billed_student_count: int
+    paid_student_count: int
+    unpaid_student_count: int
     income_by_student: list[VehicleStudentIncomeResponse]
     income_by_parent: list[VehicleParentIncomeResponse]
     daily_entries: list[IncomeResponse]

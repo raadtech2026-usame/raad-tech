@@ -24,16 +24,20 @@ exposure ADR-0039 §7 had to clean up.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
+from hashlib import sha256
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, status
 
-from raad.core.errors.exceptions import AuthorizationError
+from raad.core.errors.exceptions import AuthorizationError, ConflictError
 from raad.core.pagination import FilterCondition, OffsetPageRequest, SortSpec
 from raad.core.security.permissions import Permission
 from raad.core.tenancy.principal import Principal, Role
 from raad.interfaces.http.deps import (
     get_filter_conditions,
+    get_current_user,
     get_offset_page_request,
     get_search_query,
     get_sort_params,
@@ -48,6 +52,11 @@ from raad.modules.school_erp.api.deps import (
 from raad.modules.school_erp.api.schemas import (
     BulkRecordBusPaymentsRequest,
     BulkRecordBusPaymentsResponse,
+    DriverFinanceCurrencyTotalsResponse,
+    DriverFinanceRosterResponse,
+    DriverFinanceStudentResponse,
+    DriverFinanceTotalsResponse,
+    SetDriverStudentPaidRequest,
     CancelParentInvoiceRequest,
     ExpenseResponse as _ExpenseResponse,
     IncomeResponse as _IncomeResponse,
@@ -155,6 +164,8 @@ from raad.modules.fleet_device.application.queries import GetVehicleByIdQuery
 from raad.modules.fleet_device.application.services import VehicleApplicationService
 from raad.modules.transport_ops.api.deps import get_transport_ops_uow
 from raad.modules.transport_ops.application.ports import TransportOpsUnitOfWork
+from raad.modules.transport_ops.api.me_routers import get_self_service
+from raad.modules.transport_ops.application.self_service import SelfServiceApplicationService
 
 school_finance_router = APIRouter()
 
@@ -1566,6 +1577,231 @@ async def get_student_finance(
         student_id, school_erp_uow=school_erp_uow, transport_ops_uow=transport_ops_uow
     )
     return student_finance_response(dto)
+
+
+def _driver_finance_period() -> str:
+    today = datetime.now(ZoneInfo("Africa/Mogadishu")).date()
+    return today.strftime("%Y-%m")
+
+
+async def _driver_finance_roster(
+    *,
+    principal: Principal,
+    vehicle_id: str | None,
+    self_service: SelfServiceApplicationService,
+    service: ParentFinanceApplicationService,
+    school_erp_uow: SchoolErpUnitOfWork,
+    transport_ops_uow: TransportOpsUnitOfWork,
+) -> DriverFinanceRosterResponse:
+    if principal.role is not Role.DRIVER:
+        raise AuthorizationError("Only drivers can access the driver finance roster.")
+    students = await self_service.my_students(
+        principal, vehicle_id=vehicle_id, uow=transport_ops_uow
+    )
+    period = _driver_finance_period()
+    rows: list[DriverFinanceStudentResponse] = []
+    currency_totals: dict[str, dict[str, Decimal]] = {}
+    paid_count = 0
+    billable_count = 0
+    for student in students:
+        assigned_vehicle = student.get("vehicle_id")
+        if not assigned_vehicle:
+            continue
+        finance = await service.get_student_finance(
+            student["id"], school_erp_uow=school_erp_uow, transport_ops_uow=transport_ops_uow
+        )
+        charges = [
+            charge
+            for charge in finance.charges
+            if charge.period == period and charge.invoice_status != "cancelled"
+        ]
+        billed = sum((Decimal(charge.amount) for charge in charges), Decimal("0"))
+        paid = sum((Decimal(charge.amount_paid) for charge in charges), Decimal("0"))
+        due = sum((Decimal(charge.balance_due) for charge in charges), Decimal("0"))
+        currency = charges[0].currency if charges else (
+            finance.monthly_fee_currency or finance.currency
+        )
+        marker = f"DRIVER-PAID:{principal.user_id}:{student['id']}:{period}"
+        can_unmark = any(
+            payment.period == period
+            and payment.reference == marker
+            and not payment.is_voided
+            for payment in finance.payments
+        )
+        is_billable = billed > 0
+        is_paid = is_billable and due == 0
+        if is_billable:
+            billable_count += 1
+        if is_paid:
+            paid_count += 1
+        sums = currency_totals.setdefault(
+            currency,
+            {"billed": Decimal("0"), "paid": Decimal("0"), "due": Decimal("0")},
+        )
+        sums["billed"] += billed
+        sums["paid"] += paid
+        sums["due"] += due
+        rows.append(
+            DriverFinanceStudentResponse(
+                student_id=student["id"],
+                full_name=student["full_name"],
+                vehicle_id=assigned_vehicle,
+                vehicle_label=student.get("vehicle_label"),
+                parent_name=student.get("parent_name"),
+                period=period,
+                currency=currency,
+                monthly_fee=finance.monthly_fee,
+                billed_amount=f"{billed:.2f}",
+                paid_amount=f"{paid:.2f}",
+                balance_due=f"{due:.2f}",
+                invoice_id=charges[0].invoice_id if charges else None,
+                is_paid=is_paid,
+                can_unmark_paid=can_unmark,
+            )
+        )
+    rows.sort(key=lambda row: row.full_name.casefold())
+    count = len(rows)
+    return DriverFinanceRosterResponse(
+        period=period,
+        students=rows,
+        totals=DriverFinanceTotalsResponse(
+            student_count=count,
+            billable_count=billable_count,
+            paid_count=paid_count,
+            unpaid_count=billable_count - paid_count,
+            amounts_by_currency={
+                currency: DriverFinanceCurrencyTotalsResponse(
+                    billed_amount=f"{values['billed']:.2f}",
+                    paid_amount=f"{values['paid']:.2f}",
+                    balance_due=f"{values['due']:.2f}",
+                )
+                for currency, values in currency_totals.items()
+            },
+        ),
+    )
+
+
+@school_finance_router.get(
+    "/driver-roster",
+    response_model=DriverFinanceRosterResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Driver's assigned students and current-period finance",
+)
+async def get_driver_finance_roster(
+    vehicle_id: str | None = Query(default=None),
+    principal: Principal = Depends(get_current_user),
+    self_service: SelfServiceApplicationService = Depends(get_self_service),
+    service: ParentFinanceApplicationService = Depends(get_parent_finance_service),
+    school_erp_uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+    transport_ops_uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverFinanceRosterResponse:
+    return await _driver_finance_roster(
+        principal=principal,
+        vehicle_id=vehicle_id,
+        self_service=self_service,
+        service=service,
+        school_erp_uow=school_erp_uow,
+        transport_ops_uow=transport_ops_uow,
+    )
+
+
+@school_finance_router.put(
+    "/driver-roster/{student_id}/paid",
+    response_model=DriverFinanceStudentResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Record or reverse this driver's current-period student receipt",
+)
+async def set_driver_student_paid(
+    student_id: str,
+    body: SetDriverStudentPaidRequest,
+    principal: Principal = Depends(get_current_user),
+    self_service: SelfServiceApplicationService = Depends(get_self_service),
+    service: ParentFinanceApplicationService = Depends(get_parent_finance_service),
+    school_erp_uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+    transport_ops_uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> DriverFinanceStudentResponse:
+    if principal.role is not Role.DRIVER:
+        raise AuthorizationError("Only drivers can change the driver finance roster.")
+    roster = await self_service.my_students(
+        principal, vehicle_id=body.vehicle_id, uow=transport_ops_uow
+    )
+    if not any(
+        item["id"] == student_id and item.get("vehicle_id") == body.vehicle_id
+        for item in roster
+    ):
+        raise AuthorizationError("You can only update finance for a student on your assigned bus.")
+
+    finance = await service.get_student_finance(
+        student_id, school_erp_uow=school_erp_uow, transport_ops_uow=transport_ops_uow
+    )
+    period = _driver_finance_period()
+    charges = [
+        charge
+        for charge in finance.charges
+        if charge.period == period and charge.invoice_status != "cancelled"
+    ]
+    if body.paid:
+        payable = [charge for charge in charges if Decimal(charge.balance_due) > 0]
+        if not charges:
+            raise ConflictError("There is no current-period invoice for this student yet.")
+        marker = f"DRIVER-PAID:{principal.user_id}:{student_id}:{period}"
+        for charge in payable:
+            generation = sum(
+                1
+                for payment in finance.payments
+                if payment.invoice_id == charge.invoice_id and payment.reference == marker
+            )
+            idempotency_key = "driver:" + sha256(
+                f"{marker}:{charge.invoice_id}:{generation}".encode("utf-8")
+            ).hexdigest()[:56]
+            await service.record_parent_payment(
+                RecordParentPaymentCommand(
+                    invoice_id=charge.invoice_id,
+                    amount=charge.balance_due,
+                    currency=charge.currency,
+                    method="cash",
+                    received_on=datetime.now(ZoneInfo("Africa/Mogadishu")).date(),
+                    reference=marker,
+                    notes="Received and recorded by the student's assigned driver.",
+                    allocations=(
+                        PaymentAllocationRequest(student_id=student_id, amount=charge.balance_due),
+                    ),
+                    idempotency_key=idempotency_key,
+                    actor=principal,
+                ),
+                school_erp_uow=school_erp_uow,
+                transport_ops_uow=transport_ops_uow,
+            )
+    else:
+        marker = f"DRIVER-PAID:{principal.user_id}:{student_id}:{period}"
+        for payment in finance.payments:
+            if (
+                payment.period == period
+                and payment.reference == marker
+                and not payment.is_voided
+            ):
+                await service.void_parent_payment(
+                    VoidParentPaymentCommand(
+                        payment_id=payment.payment_id,
+                        reason="Driver corrected a current-period receipt mark.",
+                        actor=principal,
+                    ),
+                    school_erp_uow=school_erp_uow,
+                    transport_ops_uow=transport_ops_uow,
+                )
+
+    result = await _driver_finance_roster(
+        principal=principal,
+        vehicle_id=body.vehicle_id,
+        self_service=self_service,
+        service=service,
+        school_erp_uow=school_erp_uow,
+        transport_ops_uow=transport_ops_uow,
+    )
+    row = next((item for item in result.students if item.student_id == student_id), None)
+    if row is None:
+        raise AuthorizationError("Student is no longer on this bus.")
+    return row
 
 
 @school_finance_router.put(

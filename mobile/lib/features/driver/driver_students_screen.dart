@@ -30,6 +30,37 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
     ref.invalidate(driverStudentsProvider);
     ref.invalidate(driverRosterChangesProvider);
     ref.invalidate(driverTripsProvider);
+    ref.invalidate(driverFinanceProvider);
+  }
+
+  Future<void> _toggleStudentPaid(DriverFinanceStudent finance) async {
+    final s = ref.read(stringsProvider);
+    final paid = !finance.isPaid;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(paid ? 'Lacagta ${finance.fullName} ma la bixiyay?' : 'Ka noqo calaamadda Paid?'),
+        content: Text(paid
+            ? 'Lacagtan waxaa lagu dari doonaa ERP Finance iyo warbixinnada baska.'
+            : 'Payment-ka aad adigu diiwaangelisay waa la void-garaynayaa; taariikhdiisu ledger-ka way ku haraysaa.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Ka noqo')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Haa')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(repositoryProvider).setDriverStudentPaid(
+            studentId: finance.studentId,
+            vehicleId: finance.vehicleId,
+            paid: paid,
+          );
+      _refresh();
+      if (mounted) showNotice(context, paid ? 'Payment-ka waa la diiwaangeliyay' : 'Payment-ka waa laga noqday');
+    } catch (err) {
+      if (mounted) showError(context, err, s);
+    }
   }
 
   Future<void> _confirmRemove(DriverStudentOption student) async {
@@ -115,8 +146,14 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
   Widget build(BuildContext context) {
     final vehiclesAsync = ref.watch(driverVehiclesProvider);
     final studentsAsync = ref.watch(driverStudentsProvider);
+    final financeAsync = ref.watch(driverFinanceProvider(_selectedVehicleId));
     final changesAsync = ref.watch(driverRosterChangesProvider);
     final vehicles = vehiclesAsync.valueOrNull ?? const <Vehicle>[];
+    final financeRoster = financeAsync.valueOrNull;
+    final financeByStudent = {
+      for (final item in financeRoster?.students ?? const <DriverFinanceStudent>[])
+        item.studentId: item,
+    };
 
     return Scaffold(
       appBar: AppBar(
@@ -171,6 +208,28 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
                 onChanged: (val) => setState(() => _selectedVehicleId = val),
               ),
             ),
+          if (financeRoster != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${financeRoster.period} · ${financeRoster.paidCount} bixiyay / ${financeRoster.unpaidCount} dhiman'),
+                    for (final entry in financeRoster.amountsByCurrency.entries)
+                      Text('${entry.key} · La bixiyay ${entry.value['paid_amount']} · Dhiman ${entry.value['balance_due']}'),
+                  ],
+                ),
+              ),
+            ),
+          if (financeAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(
+                'Xogta finance-ka lama soo rari karin. Hoos u jiid si aad u cusboonaysiiso.',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           Expanded(
             child: TabBarView(
               controller: _tabs,
@@ -200,6 +259,7 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
                         separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (_, idx) {
                           final st = filtered[idx];
+                          final finance = financeByStudent[st.id];
                           return SectionCard(
                             child: Row(
                               children: [
@@ -233,13 +293,44 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
                                     ],
                                   ),
                                 ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: RaadColors.red,
-                                  ),
-                                  tooltip: 'Ka saar baska',
-                                  onPressed: () => _confirmRemove(st),
+                                const SizedBox(width: 8),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (finance != null)
+                                      FilledButton.tonal(
+                                        style: finance.isPaid
+                                            ? FilledButton.styleFrom(
+                                                backgroundColor: RaadColors.green,
+                                                foregroundColor: Colors.white,
+                                              )
+                                            : null,
+                                        onPressed: finance.isPaid
+                                            ? (finance.canUnmarkPaid ? () => _toggleStudentPaid(finance) : null)
+                                            : (finance.invoiceId != null && double.tryParse(finance.balanceDue) != null && double.parse(finance.balanceDue) > 0
+                                                ? () => _toggleStudentPaid(finance)
+                                                : null),
+                                        child: Text(finance.isPaid ? 'Paid ✓' : 'Paid'),
+                                      )
+                                    else if (financeAsync.isLoading)
+                                      const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    else if (!financeAsync.hasError)
+                                      const Text('Invoice lama hayo', style: TextStyle(fontSize: 11)),
+                                    if (finance != null)
+                                      Text('${finance.currency} ${finance.balanceDue} dhiman', style: const TextStyle(fontSize: 11)),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        color: RaadColors.red,
+                                      ),
+                                      tooltip: 'Ka saar baska',
+                                      onPressed: () => _confirmRemove(st),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),

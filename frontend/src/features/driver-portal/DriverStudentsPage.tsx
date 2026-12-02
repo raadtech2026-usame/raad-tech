@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ArrowRightLeft, MapPin, Plus, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Check, MapPin, Plus, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { usePageHeader } from "../../app/layout/PageHeaderContext";
 import { Badge } from "../../shared/components/Badge/Badge";
 import { Button } from "../../shared/components/Button/Button";
@@ -20,6 +20,7 @@ import { ApiError } from "../../shared/api/types";
 import {
   assignStudentStop,
   enrollDriverStudents,
+  getDriverFinanceRoster,
   listDriverRoutes,
   listDriverStudents,
   listDriverTransferTargetVehicles,
@@ -28,6 +29,7 @@ import {
   lookupDriverParentByPhone,
   removeDriverStudent,
   searchDriverTransferCandidates,
+  setDriverStudentPaid,
   transferDriverStudent,
   type DriverRosterChangeItem,
   type DriverStudentOption,
@@ -127,6 +129,20 @@ export function DriverStudentsPage() {
     queryKey: ["driver", "students", effectiveVehicleId],
     queryFn: () => listDriverStudents(effectiveVehicleId || undefined),
   });
+  const financeQuery = useQuery({
+    queryKey: ["driver", "finance", effectiveVehicleId],
+    queryFn: () => getDriverFinanceRoster(effectiveVehicleId || undefined),
+  });
+  const financeMutation = useMutation({
+    mutationFn: setDriverStudentPaid,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["driver", "finance"] });
+      queryClient.invalidateQueries({ queryKey: ["school-finance"] });
+      toast.success("Payment status updated", "The ERP payment ledger and reports have been updated.");
+    },
+    onError: (err) => toast.error("Payment update failed", err instanceof ApiError ? err.message : "Could not update payment."),
+  });
+  const financeByStudent = new Map((financeQuery.data?.students ?? []).map((item) => [item.studentId, item]));
 
   const changesQuery = useQuery({
     queryKey: ["driver", "roster-changes"],
@@ -298,6 +314,41 @@ export function DriverStudentsPage() {
         cell: ({ row }) => row.original.vehicleLabel ?? "Assigned bus",
       },
       {
+        id: "finance",
+        header: `Finance (${financeQuery.data?.period ?? ""})`,
+        cell: ({ row }) => {
+          const finance = financeByStudent.get(row.original.id);
+          if (!finance) return <span className={styles.muted}>No current invoice</span>;
+          const canToggle = finance.isPaid ? finance.canUnmarkPaid : Number(finance.balanceDue) > 0;
+          return (
+            <div className={styles.financeCell}>
+              <div className={styles.financeAmounts}>
+                <strong>{finance.currency} {finance.paidAmount} / {finance.billedAmount}</strong>
+                <span className={styles.muted}>Due: {finance.currency} {finance.balanceDue}</span>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                className={finance.isPaid ? styles.paidButton : undefined}
+                disabled={!canToggle || financeMutation.isPending}
+                loading={financeMutation.isPending && financeMutation.variables?.studentId === finance.studentId}
+                leadingIcon={finance.isPaid ? <Check size={13} /> : undefined}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  financeMutation.mutate({
+                    studentId: finance.studentId,
+                    vehicleId: finance.vehicleId,
+                    paid: !finance.isPaid,
+                  });
+                }}
+              >
+                {finance.isPaid ? "Paid" : "Mark paid"}
+              </Button>
+            </div>
+          );
+        },
+      },
+      {
         id: "actions",
         header: "Actions",
         cell: ({ row }) => (
@@ -333,7 +384,7 @@ export function DriverStudentsPage() {
         ),
       },
     ],
-    [],
+    [financeByStudent, financeMutation.isPending, financeMutation.variables, financeQuery.data?.period],
   );
 
   const changeColumns = useMemo<ColumnDef<DriverRosterChangeItem, unknown>[]>(
@@ -422,6 +473,17 @@ export function DriverStudentsPage() {
           </Button>
         </div>
       </div>
+
+      {financeQuery.data && (
+        <div className={styles.noticeBanner}>
+          <strong>{financeQuery.data.period} finance:</strong>{" "}
+          {financeQuery.data.totals.paidCount} paid / {financeQuery.data.totals.unpaidCount} unpaid
+          {Object.entries(financeQuery.data.totals.amountsByCurrency).map(([currency, totals]) => (
+            <span key={currency}> · {currency} {totals.paidAmount} paid, {totals.balanceDue} due</span>
+          ))}
+        </div>
+      )}
+      {financeQuery.isError && <div className={styles.noticeWarning}>Could not load driver finance. Refresh the page and try again.</div>}
 
       {tab === "roster" ? (
         <DataTable
