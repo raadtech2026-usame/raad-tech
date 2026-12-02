@@ -251,8 +251,11 @@ class PdfReportRenderer(ReportRenderer):
         data = [[Paragraph(_pdf_text(header), header_style) for header in table.headers]]
         section_rows: set[int] = set()
         for row_index, row in enumerate(table.rows, start=1):
+            first_cell = _cell(row[0]) if row else ""
             is_section = bool(
-                row and row[0] and row[0] == row[0].upper() and not any(row[1:])
+                first_cell
+                and first_cell == first_cell.upper()
+                and not any(row[1:])
             )
             if is_section:
                 section_rows.add(row_index)
