@@ -1753,8 +1753,8 @@ class ParentFinanceApplicationService:
         forever after a family later changes buses. Filtering is discovery, not accounting: it
         walks Parent -> this invoice's own linked children -> each child's current active
         `StudentAssignment` (via the same `StudentTransportContextPort` invoice generation
-        itself uses) -> vehicle, applied in Python over an already-fetched page (still no
-        repository-level join, same reason as before) — never mutates `invoice.lines`, which
+        itself uses) -> vehicle. This filter runs across all repository pages before pagination
+        (still no repository-level join, same reason as before) — never mutates `invoice.lines`, which
         stay exactly the frozen historical record ADR-0040 §3 requires. `date_from`/`date_to`
         (ISO `YYYY-MM-DD`, inclusive) filter on `invoice_date` in Python for the unrelated
         reason the repository's own `filterable_fields` has no range operator, only `eq`
@@ -1780,8 +1780,18 @@ class ParentFinanceApplicationService:
             filters.append(FilterCondition(field="status", op="eq", value=status))
         sort = [SortSpec(field="period", descending=True)]
 
+        start_date = date.fromisoformat(date_from) if date_from else None
+        end_date = date.fromisoformat(date_to) if date_to else None
+        needs_application_filter = (
+            start_date is not None or end_date is not None or vehicle_id is not None
+        )
+        current_vehicle_by_parent: dict[str, str | None] = {}
+        rows: list[ParentInvoice] = []
+        total = 0
+        first_result = (page - 1) * page_size
+
         async with school_erp_uow:
-            if page_size <= MAX_PAGE_SIZE:
+            if not needs_application_filter and page_size <= MAX_PAGE_SIZE:
                 offset_page = await school_erp_uow.parent_invoices.list_page(
                     OffsetPageRequest(page=page, page_size=page_size),
                     filters=filters,
@@ -1789,73 +1799,69 @@ class ParentFinanceApplicationService:
                     search=None,
                 )
                 rows, total = list(offset_page.data), offset_page.total
-            else:
-                rows, total = [], 0
-                page_number = 1
+            elif not needs_application_filter:
+                # Start at the repository chunk containing the requested offset.
+                repository_page = first_result // MAX_PAGE_SIZE + 1
+                skip = first_result % MAX_PAGE_SIZE
                 while len(rows) < page_size:
-                    chunk_size = min(MAX_PAGE_SIZE, page_size - len(rows))
                     chunk = await school_erp_uow.parent_invoices.list_page(
-                        OffsetPageRequest(page=page_number, page_size=chunk_size),
+                        OffsetPageRequest(page=repository_page, page_size=MAX_PAGE_SIZE),
                         filters=filters,
                         sort=sort,
                         search=None,
                     )
-                    rows.extend(chunk.data)
                     total = chunk.total
-                    if len(chunk.data) < chunk_size:
+                    available = list(chunk.data)[skip:]
+                    rows.extend(available[: page_size - len(rows)])
+                    skip = 0
+                    if len(chunk.data) < MAX_PAGE_SIZE or len(rows) >= page_size:
                         break
-                    page_number += 1
+                    repository_page += 1
+            else:
+                # App-level filters must run over all ordered results before pagination.
+                matching_index = 0
+                repository_page = 1
+                while True:
+                    chunk = await school_erp_uow.parent_invoices.list_page(
+                        OffsetPageRequest(page=repository_page, page_size=MAX_PAGE_SIZE),
+                        filters=filters,
+                        sort=sort,
+                        search=None,
+                    )
+                    for invoice in chunk.data:
+                        if start_date is not None and invoice.invoice_date < start_date:
+                            continue
+                        if end_date is not None and invoice.invoice_date > end_date:
+                            continue
+                        if vehicle_id:
+                            parent_id_str = str(invoice.parent_id)
+                            if parent_id_str not in current_vehicle_by_parent:
+                                children = await self._resolve_active_children(
+                                    parent_id_str, transport_ops_uow=transport_ops_uow
+                                )
+                                contexts = await self._resolve_transport_contexts(
+                                    [child.student_id for child in children]
+                                )
+                                # A family's active children share one current vehicle.
+                                current_vehicle_by_parent[parent_id_str] = next(
+                                    (
+                                        context.vehicle_id
+                                        for context in contexts.values()
+                                        if context.vehicle_id
+                                    ),
+                                    None,
+                                )
+                            if current_vehicle_by_parent[parent_id_str] != vehicle_id:
+                                continue
 
-        if date_from:
-            start = date.fromisoformat(date_from)
-            rows = [invoice for invoice in rows if invoice.invoice_date >= start]
-            total = len(rows)
-        if date_to:
-            end = date.fromisoformat(date_to)
-            rows = [invoice for invoice in rows if invoice.invoice_date <= end]
-            total = len(rows)
-        if vehicle_id:
-            # 2026-09-12 fix: this used to check `line.vehicle_id` — frozen on the invoice at
-            # issue time (ADR-0040 §3, "a bill is a historical record"). Every invoice line in
-            # this environment's own real data has `vehicle_id=None`, because every invoice here
-            # was generated before its family's transportation was assigned; the filter matched
-            # nothing, ever, for any vehicle. Even where a line's `vehicle_id` *is* populated,
-            # it is only ever the vehicle at issue time — if a family later moves to a different
-            # bus (`ParentApplicationService.set_family_transportation`), a stale line would keep
-            # the family filed under the old one forever. Vehicle filtering is discovery, not
-            # accounting: it must resolve the family's *current* vehicle — Parent -> this
-            # invoice's own linked children -> each child's current active `StudentAssignment`
-            # -> vehicle (`transport_context`) — never the frozen line. `invoice.lines` is left
-            # completely untouched; only the *filter* changes.
-            current_vehicle_by_parent: dict[str, str | None] = {}
-            matching_rows = []
-            for invoice in rows:
-                parent_id_str = str(invoice.parent_id)
-                if parent_id_str not in current_vehicle_by_parent:
-                    children = await self._resolve_active_children(
-                        parent_id_str, transport_ops_uow=transport_ops_uow
-                    )
-                    contexts = await self._resolve_transport_contexts(
-                        [child.student_id for child in children]
-                    )
-                    # Every child of one family shares the same vehicle by construction
-                    # (`set_family_transportation`/`register_parent_with_children`) — the first
-                    # currently-assigned child's vehicle *is* the family's vehicle.
-                    current_vehicle_by_parent[parent_id_str] = next(
-                        (
-                            context.vehicle_id
-                            for context in contexts.values()
-                            if context.vehicle_id
-                        ),
-                        None,
-                    )
-                if current_vehicle_by_parent[parent_id_str] == vehicle_id:
-                    matching_rows.append(invoice)
-            rows = matching_rows
-            # A Python-side filter narrows what the repository's own `total` already counted —
-            # honest only about what this call actually returns, not a claim about how many
-            # matching rows exist beyond the page it fetched.
-            total = len(rows)
+                        if first_result <= matching_index < first_result + page_size:
+                            rows.append(invoice)
+                        matching_index += 1
+
+                    if len(chunk.data) < MAX_PAGE_SIZE:
+                        break
+                    repository_page += 1
+                total = matching_index
 
         parent_names = await self._resolve_parent_names(
             [str(invoice.parent_id) for invoice in rows], transport_ops_uow=transport_ops_uow

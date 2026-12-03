@@ -349,8 +349,11 @@ class _InvoiceCard extends StatelessWidget {
     switch (status) {
       case 'paid':
         return RaadColors.green;
+      case 'partial':
       case 'partially_paid':
         return RaadColors.amber;
+      case 'cancelled':
+        return RaadColors.grey;
       case 'overdue':
         return RaadColors.red;
       default:
@@ -362,8 +365,11 @@ class _InvoiceCard extends StatelessWidget {
     switch (status) {
       case 'paid':
         return 'Waa la bixiyay';
+      case 'partial':
       case 'partially_paid':
         return 'Qayb baa la bixiyay';
+      case 'cancelled':
+        return 'La joojiyay';
       case 'overdue':
         return 'Wuu dhaaftay';
       default:
