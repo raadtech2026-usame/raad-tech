@@ -10,8 +10,8 @@ Nothing in RAAD records a credential or its expiry: not a licence, a medical cer
 clearance. School-transport operators need to see what is about to lapse before an unqualified person
 drives children.
 
-There is no file store and no upload dependency, the same gap that deferred expense attachments in
-ADR-0047.
+Staff may attach a small identity or credential scan to support document review. These files are
+private HR data, so upload and download are restricted to Org Admins.
 
 ## Decision
 
@@ -33,7 +33,10 @@ ADR-0047.
 Each row records staff, type, number, issued date, expiry date, `replaced_by_id` (the renewal chain)
 and notes.
 
-- **No file, scan or upload.** An ID is stored as type, number and expiry, never an image.
+- Attachments accept PDF, JPEG and PNG files up to 5 MB. The API validates the encoded size,
+  declared type and file signature; filenames are restricted to safe characters.
+- Attachment downloads require the Org Admin document-management permission and are served as
+  downloads with content sniffing disabled. Document list readers do not receive the files.
 - **Status is computed** from the expiry date and the type's lead days, never stored:
   - `valid`
   - `expiring`
@@ -65,4 +68,5 @@ for expired.
 
 - There is no enforcement in this phase. Blocking or warning on trips when a document has expired
   belongs to Phase 4.
-- Attachments wait for a file store and an approved upload dependency.
+- Files are currently stored as base64 in the database; moving them to private object storage is
+  still a future storage improvement.

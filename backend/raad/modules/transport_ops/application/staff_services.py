@@ -19,6 +19,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date
+from decimal import Decimal, InvalidOperation
+import base64
+import re
 
 from raad.core.errors.exceptions import (
     ConflictError,
@@ -132,6 +135,56 @@ def _clean(value: str | None) -> str | None:
         return None
     value = value.strip()
     return value or None
+
+
+def _salary_amount(value: object | None) -> Decimal | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        amount = Decimal(str(value)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        raise ValidationError("Monthly salary must be a valid amount.")
+    if not amount.is_finite() or amount <= 0 or amount > Decimal("9999999999.99"):
+        raise ValidationError("Monthly salary must be greater than 0 and at most 9999999999.99.")
+    return amount
+
+
+def _salary_currency(amount: object | None, currency: object | None) -> str | None:
+    has_amount = amount is not None and str(amount).strip() != ""
+    normalized = str(currency).strip().upper() if currency is not None else ""
+    if not has_amount and not normalized:
+        return None
+    if not has_amount or len(normalized) != 3 or not normalized.isalpha():
+        raise ValidationError("A three-letter currency is required with monthly salary.")
+    return normalized
+
+
+def _validated_attachment(name: str | None, content_type: str | None, data: str | None) -> None:
+    if data is None:
+        if name or content_type:
+            raise ValidationError("Attachment name and type require an attachment file.")
+        return
+    if not name or not content_type or len(data) > 7_000_000:
+        raise ValidationError("Attachment must include a name and type and be at most 5 MB.")
+    media_type = content_type.lower().split(";", 1)[0].strip()
+    if media_type not in {"application/pdf", "image/jpeg", "image/png"}:
+        raise ValidationError("Only PDF, JPEG and PNG attachments are supported.")
+    encoded = data.split(",", 1)[1] if data.startswith("data:") and "," in data else data
+    try:
+        content = base64.b64decode(encoded, validate=True)
+    except Exception as exc:
+        raise ValidationError("Attachment data is not valid base64.") from exc
+    if not content or len(content) > 5 * 1024 * 1024:
+        raise ValidationError("Attachment must be between 1 byte and 5 MB.")
+    signatures = {
+        "application/pdf": content.startswith(b"%PDF-"),
+        "image/jpeg": content.startswith(b"\xff\xd8\xff"),
+        "image/png": content.startswith(bytes.fromhex("89504e470d0a1a0a")),
+    }
+    if not signatures[media_type]:
+        raise ValidationError("Attachment contents do not match the selected file type.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ ()-]{0,254}", name):
+        raise ValidationError("Attachment filename contains unsupported characters.")
 
 
 def _role_to_dto(role: TransportStaffRole) -> TransportStaffRoleDTO:
@@ -454,6 +507,8 @@ class TransportStaffApplicationService:
                 role_id=role_id,
                 employee_ref=employee_ref,
                 start_date=command.start_date,
+                monthly_salary=_salary_amount(command.monthly_salary),
+                salary_currency=_salary_currency(command.monthly_salary, command.salary_currency),
                 emergency_contact_name=_clean(command.emergency_contact_name),
                 emergency_contact_phone=_phone(_clean(command.emergency_contact_phone)),
                 notes=_clean(command.notes),
@@ -480,8 +535,16 @@ class TransportStaffApplicationService:
                     )
                 elif field_name == "start_date":
                     values[field_name] = raw
+                elif field_name == "monthly_salary":
+                    values[field_name] = _salary_amount(raw)
+                elif field_name == "salary_currency":
+                    values[field_name] = _salary_currency(
+                        command.changes.get("monthly_salary", staff.monthly_salary), raw
+                    )
                 else:
                     values[field_name] = _clean(raw)
+            if values.get("monthly_salary", staff.monthly_salary) is None:
+                values.setdefault("salary_currency", None)
             if "employee_ref" in values and values["employee_ref"] != staff.employee_ref:
                 await self._ensure_employee_ref_free(
                     uow, str(staff.organization_id), values["employee_ref"]  # type: ignore[arg-type]
@@ -493,22 +556,42 @@ class TransportStaffApplicationService:
                 if ("full_name" in values or "phone" in values)
                 else None
             )
-            await uow.commit()
-            dto = await self._staff_dto(uow, staff)
-        if driver is not None:
-            linked_users = await self._user_provisioning.get_users_by_ids(
-                [str(driver.user_id)]
-            )
-            linked_user = linked_users.get(str(driver.user_id))
-            if linked_user is None or linked_user.role == Role.DRIVER:
-                await self._user_provisioning.update_user_profile(
-                    user_id=str(driver.user_id),
-                    full_name=staff.full_name if "full_name" in values else None,
-                    phone=_str_or_none(staff.phone),
-                    update_phone="phone" in values,
-                    expected_role=Role.DRIVER,
-                    actor=command.actor,
+            linked_user = None
+            if driver is not None:
+                linked_users = await self._user_provisioning.get_users_by_ids(
+                    [str(driver.user_id)]
                 )
+                linked_user = linked_users.get(str(driver.user_id))
+                if linked_user is None or linked_user.role == Role.DRIVER:
+                    await self._user_provisioning.update_user_profile(
+                        user_id=str(driver.user_id),
+                        full_name=staff.full_name if "full_name" in values else None,
+                        phone=_str_or_none(staff.phone),
+                        update_phone="phone" in values,
+                        expected_role=Role.DRIVER,
+                        raise_on_conflict=True,
+                        actor=command.actor,
+                    )
+            try:
+                await uow.commit()
+            except Exception as commit_error:
+                if driver is not None and linked_user is not None and linked_user.role == Role.DRIVER:
+                    try:
+                        await self._user_provisioning.update_user_profile(
+                            user_id=str(driver.user_id),
+                            full_name=linked_user.full_name if "full_name" in values else None,
+                            phone=linked_user.phone,
+                            update_phone="phone" in values,
+                            expected_role=Role.DRIVER,
+                            raise_on_conflict=True,
+                            actor=command.actor,
+                        )
+                    except Exception as restore_error:
+                        raise DomainError(
+                            "Staff changes failed after updating the linked driver login; the login may need a manual profile sync."
+                        ) from restore_error
+                raise commit_error
+            dto = await self._staff_dto(uow, staff)
         return dto
 
     async def change_status(
@@ -741,6 +824,7 @@ class TransportStaffApplicationService:
     async def record_document(
         self, command: RecordStaffDocumentCommand, *, uow: TransportOpsUnitOfWork
     ) -> StaffDocumentDTO:
+        _validated_attachment(command.file_name, command.file_content_type, command.file_data)
         async with uow:
             staff = await self._get_staff(uow, command.staff_id)
             doc_type = await self._get_document_type(
@@ -782,6 +866,12 @@ class TransportStaffApplicationService:
     async def update_document(
         self, command: UpdateStaffDocumentCommand, *, uow: TransportOpsUnitOfWork
     ) -> StaffDocumentDTO:
+        if "file_data" in command.changes:
+            _validated_attachment(
+                command.changes.get("file_name"),
+                command.changes.get("file_content_type"),
+                command.changes.get("file_data"),
+            )
         async with uow:
             document = await uow.staff_documents.get(StaffDocumentId(command.document_id))
             if document is None:
@@ -886,18 +976,19 @@ class TransportStaffApplicationService:
             if principal.org_id and str(document.organization_id) != principal.org_id:
                 raise NotFoundError(f"Document {document_id} not found.")
 
-            import base64
-
             raw = document.file_data
             if "," in raw and raw.startswith("data:"):
                 raw = raw.split(",", 1)[1]
             try:
-                content = base64.b64decode(raw)
+                content = base64.b64decode(raw, validate=True)
             except Exception:
                 raise DomainError("Attachment data is corrupted.")
 
             media_type = document.file_content_type or "application/octet-stream"
             filename = document.file_name or f"document-{document_id}"
+            if media_type not in {"application/pdf", "image/jpeg", "image/png"}:
+                raise DomainError("Attachment file type is not supported.")
+            _validated_attachment(filename, media_type, base64.b64encode(content).decode("ascii"))
             return content, media_type, filename
 
     # ---- helpers --------------------------------------------------------------------------
@@ -994,6 +1085,8 @@ class TransportStaffApplicationService:
             role_name=role_names.get(str(staff.role_id)) if staff.role_id else None,
             employee_ref=staff.employee_ref,
             start_date=staff.start_date,
+            monthly_salary=(str(staff.monthly_salary) if staff.monthly_salary is not None else None),
+            salary_currency=staff.salary_currency,
             status=staff.status.value,
             emergency_contact_name=staff.emergency_contact_name,
             emergency_contact_phone=_str_or_none(staff.emergency_contact_phone),

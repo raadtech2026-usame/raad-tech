@@ -39,9 +39,8 @@ export interface RecordDocumentFormProps {
 }
 
 /**
- * Records a staff document's details (ADR-0051): no file or scan is stored, only what the
- * document says. A renewal is a new document; the old one is kept as history and stops
- * producing alerts.
+ * Records staff document details and a small private attachment. A renewal is a new document;
+ * the old one is kept as history and stops producing alerts.
  */
 export function RecordDocumentForm({ open, onClose, staffId, staffName, renewing }: RecordDocumentFormProps) {
   const toast = useToast();
@@ -80,6 +79,12 @@ export function RecordDocumentForm({ open, onClose, staffId, staffName, renewing
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const allowedTypes = ["application/pdf", "image/jpeg", "image/png"];
+    if (file.size > 5 * 1024 * 1024 || !allowedTypes.includes(file.type)) {
+      e.target.value = "";
+      toast.error("Attachment not accepted", "Choose a PDF, JPG or PNG file up to 5 MB.");
+      return;
+    }
     setFileName(file.name);
     setFileContentType(file.type || "application/octet-stream");
     const reader = new FileReader();

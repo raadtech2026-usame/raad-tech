@@ -91,6 +91,8 @@ export interface Staff {
   roleName: string | null;
   employeeRef: string | null;
   startDate: string | null;
+  monthlySalary?: string | null;
+  salaryCurrency?: string | null;
   status: StaffStatus;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
@@ -204,6 +206,8 @@ interface StaffWire {
   role_name: string | null;
   employee_ref: string | null;
   start_date: string | null;
+  monthly_salary?: string | null;
+  salary_currency?: string | null;
   status: string;
   emergency_contact_name: string | null;
   emergency_contact_phone: string | null;
@@ -301,6 +305,8 @@ export function toStaff(wire: StaffWire): Staff {
     roleName: wire.role_name,
     employeeRef: wire.employee_ref,
     startDate: wire.start_date,
+    monthlySalary: wire.monthly_salary,
+    salaryCurrency: wire.salary_currency,
     status: wire.status as StaffStatus,
     emergencyContactName: wire.emergency_contact_name,
     emergencyContactPhone: wire.emergency_contact_phone,
@@ -436,6 +442,8 @@ export interface StaffProfileInput {
   roleId: string | null;
   employeeRef: string | null;
   startDate: string | null;
+  monthlySalary?: string | null;
+  salaryCurrency?: string | null;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
   notes: string | null;
@@ -449,6 +457,8 @@ function profileBody(input: StaffProfileInput): Record<string, string | null> {
     role_id: input.roleId,
     employee_ref: input.employeeRef,
     start_date: input.startDate,
+    monthly_salary: input.monthlySalary ?? null,
+    salary_currency: input.salaryCurrency ?? null,
     emergency_contact_name: input.emergencyContactName,
     emergency_contact_phone: input.emergencyContactPhone,
     notes: input.notes,

@@ -107,9 +107,13 @@ Legend: ✅ Complete &nbsp;·&nbsp; 🟡 Partial &nbsp;·&nbsp; ❌ Missing &nbs
   coverage rule (board, generation preview, uncovered-trip alerts); warnings on naming a
   substitute, setting a timetable driver, scheduling a trip and assigning crew, refused (409) for
   a blocking type except crew; an impact count before a requirement is saved.
-- **Missing (by design):** document files or scans (metadata only, ADR-0051), vehicle documents,
-  requirements per job title, blocking trip start, automatic reassignment or cancellation, staff
-  self-service (Phase 5), compliance reports (Phase 6).
+- **Hardening implemented in current code (deployment pending):** staff document attachments are
+  Org Admin-only, limited to PDF/JPEG/PNG up to 5 MB, and content-checked. Files remain in
+  PostgreSQL; private object storage is still future work. Compliance deployment status remains
+  tracked separately below.
+- **Missing (by design):** vehicle documents, requirements per job title, blocking trip start,
+  automatic reassignment or cancellation, staff self-service (Phase 5), compliance reports
+  (Phase 6).
 - **Production blocker?** No. Nothing changes for an organization until it marks a type required.
 - **Dependencies:** Transport staff and documents (Phase 1), Daily operations (Phase 2).
 
@@ -2220,8 +2224,10 @@ Reverse-chronological (most recent first):
   interaction; the driver mobile app with cancelled and reassigned trips.
 
 - **Transport people foundation — Phase 1 (ADR-0049/0050/0051, 2026-09-30).** Merged as PR #26
-  (`475e8ba`) and deployed to production 2026-09-30. Not an HR system: no payroll,
-  recruitment, attendance, leave or appraisal.
+  (`475e8ba`) and deployed to production 2026-09-30. **Current code (migration pending deployment):**
+  bus staff have monthly salary terms; recorded payouts are school ERP expenses and reduce net
+  income. This is still not general HR:
+  no recruitment, attendance, leave, payslips, tax withholding or appraisal.
 
   **What changed**
   - `transport_ops` gains five aggregates (`TransportStaffRole`, `TransportStaff`,

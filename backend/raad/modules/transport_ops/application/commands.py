@@ -518,6 +518,8 @@ class RegisterTransportStaffCommand:
     role_id: str | None = None
     employee_ref: str | None = None
     start_date: date | None = None
+    monthly_salary: str | None = None
+    salary_currency: str | None = None
     emergency_contact_name: str | None = None
     emergency_contact_phone: str | None = None
     notes: str | None = None

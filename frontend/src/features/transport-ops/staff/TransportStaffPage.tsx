@@ -25,6 +25,7 @@ import { ExpiringDocumentsPanel } from "./ExpiringDocumentsPanel";
 import { GrantDriverAccessForm } from "./GrantDriverAccessForm";
 import { RecordDocumentForm } from "./RecordDocumentForm";
 import { StaffForm } from "./StaffForm";
+import { SalaryPaymentForm } from "./SalaryPaymentForm";
 import { StaffBusesSection, StaffDocumentsSection } from "./StaffSections";
 import { StaffSetupPanel } from "./StaffSetupPanel";
 import { StaffUnavailabilitySection } from "../operations/StaffUnavailabilitySection";
@@ -73,6 +74,7 @@ export function TransportStaffPage() {
   const [assignOpen, setAssignOpen] = useState(false);
   const [documentForm, setDocumentForm] = useState<{ renewing: StaffDocument | null } | null>(null);
   const [driverAccessOpen, setDriverAccessOpen] = useState(false);
+  const [salaryPaymentOpen, setSalaryPaymentOpen] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<StaffStatus | null>(null);
 
   const selectedId = searchParams.get("staff");
@@ -315,6 +317,9 @@ export function TransportStaffPage() {
                     { key: "Alternate phone", value: staff.alternatePhone ?? "—" },
                     { key: "Employee reference", value: staff.employeeRef ?? "—" },
                     { key: "Start date", value: formatDay(staff.startDate) },
+                    ...(staff.privateFieldsVisible && staff.monthlySalary
+                      ? [{ key: "Monthly salary", value: `${staff.monthlySalary} ${staff.salaryCurrency ?? ""}`.trim() }]
+                      : []),
                     ...(staff.leftOn ? [{ key: "Left on", value: formatDay(staff.leftOn) }] : []),
                     {
                       key: "Driver access",
@@ -334,6 +339,11 @@ export function TransportStaffPage() {
               <Button variant="secondary" onClick={() => setFormOpen("edit")}>
                 Edit
               </Button>
+              {staff.monthlySalary && (
+                <Button variant="secondary" onClick={() => setSalaryPaymentOpen(true)}>
+                  Record salary payment
+                </Button>
+              )}
               {!staff.driver && staff.status === "active" && (
                 <Button variant="secondary" onClick={() => setDriverAccessOpen(true)}>
                   Give driver access
@@ -389,6 +399,13 @@ export function TransportStaffPage() {
             renewing={documentForm?.renewing ?? null}
           />
           <GrantDriverAccessForm open={driverAccessOpen} onClose={() => setDriverAccessOpen(false)} staff={staff} />
+          {staff.monthlySalary && canManage && (
+            <SalaryPaymentForm
+              open={salaryPaymentOpen}
+              onClose={() => setSalaryPaymentOpen(false)}
+              staff={staff}
+            />
+          )}
         </>
       )}
     </div>

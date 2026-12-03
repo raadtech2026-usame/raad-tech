@@ -721,6 +721,8 @@ class TransportStaffDTO:
     driver: StaffDriverProfileDTO | None
     created_at: datetime
     updated_at: datetime
+    monthly_salary: str | None = None
+    salary_currency: str | None = None
     #: ADR-0058; `None` for someone who has left.
     compliance: "StaffComplianceDTO | None" = None
 

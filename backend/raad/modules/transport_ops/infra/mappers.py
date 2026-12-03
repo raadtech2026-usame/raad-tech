@@ -512,6 +512,8 @@ def transport_staff_to_model(
     model.role_id = _str_or_none(staff.role_id)
     model.employee_ref = staff.employee_ref
     model.start_date = staff.start_date
+    model.monthly_salary = staff.monthly_salary
+    model.salary_currency = staff.salary_currency
     model.status = staff.status.value
     model.emergency_contact_name = staff.emergency_contact_name
     model.emergency_contact_phone = _str_or_none(staff.emergency_contact_phone)
@@ -532,6 +534,8 @@ def model_to_transport_staff(model: TransportStaffModel) -> TransportStaff:
         role_id=TransportStaffRoleId(model.role_id) if model.role_id else None,
         employee_ref=model.employee_ref,
         start_date=model.start_date,
+        monthly_salary=model.monthly_salary,
+        salary_currency=model.salary_currency,
         status=TransportStaffStatus(model.status),
         emergency_contact_name=model.emergency_contact_name,
         emergency_contact_phone=_phone(model.emergency_contact_phone),

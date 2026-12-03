@@ -182,6 +182,7 @@ this route" business rule — no other route could be checked against regardless
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from raad.core.errors.exceptions import ConflictError, DomainError, RuleViolationError
 from raad.core.events.base import DomainEvent
@@ -2068,6 +2069,8 @@ class TransportStaff(_AggregateRoot):
         "role_id",
         "employee_ref",
         "start_date",
+        "monthly_salary",
+        "salary_currency",
         "emergency_contact_name",
         "emergency_contact_phone",
         "notes",
@@ -2091,6 +2094,8 @@ class TransportStaff(_AggregateRoot):
         left_on: date | None,
         created_at: datetime,
         updated_at: datetime,
+        monthly_salary: Decimal | None = None,
+        salary_currency: str | None = None,
     ) -> None:
         super().__init__()
         self.id = id
@@ -2103,6 +2108,14 @@ class TransportStaff(_AggregateRoot):
             employee_ref, field="Employee reference", max_length=_EMPLOYEE_REF_MAX_LENGTH
         )
         self.start_date = start_date
+        if monthly_salary is not None and monthly_salary <= 0:
+            raise DomainError("Monthly salary must be greater than zero")
+        if monthly_salary is not None and (salary_currency is None or len(salary_currency) != 3):
+            raise DomainError("A three-letter currency is required for monthly salary")
+        if monthly_salary is None and salary_currency is not None:
+            raise DomainError("Monthly salary is required when a salary currency is set")
+        self.monthly_salary = monthly_salary
+        self.salary_currency = salary_currency.upper() if salary_currency else None
         self.status = status
         self.emergency_contact_name = _optional_text(
             emergency_contact_name,
@@ -2134,6 +2147,8 @@ class TransportStaff(_AggregateRoot):
         role_id: TransportStaffRoleId | None = None,
         employee_ref: str | None = None,
         start_date: date | None = None,
+        monthly_salary: Decimal | None = None,
+        salary_currency: str | None = None,
         emergency_contact_name: str | None = None,
         emergency_contact_phone: PhoneNumber | None = None,
         notes: str | None = None,
@@ -2157,6 +2172,8 @@ class TransportStaff(_AggregateRoot):
             left_on=None,
             created_at=now,
             updated_at=now,
+            monthly_salary=monthly_salary,
+            salary_currency=salary_currency,
         )
         staff._record(
             transport_ops_events.transport_staff_registered(

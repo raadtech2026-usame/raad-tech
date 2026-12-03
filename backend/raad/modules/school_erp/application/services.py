@@ -756,6 +756,13 @@ class SchoolErpApplicationService:
             actor=command.actor, organization_id=command.organization_id
         )
         async with uow:
+            if command.reference and command.reference.startswith("SALARY-"):
+                existing_salary = await uow.expenses.list_page(
+                    OffsetPageRequest(page=1, page_size=1),
+                    filters=[FilterCondition(field="reference", op="eq", value=command.reference)],
+                )
+                if existing_salary.total:
+                    raise ConflictError("A salary payment for this staff member and month is already recorded.")
             category_id = await self._validate_category(
                 uow, command.category_id, expected=CategoryKind.EXPENSE
             )

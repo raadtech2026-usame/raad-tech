@@ -2347,6 +2347,8 @@ def _staff_to_response(staff: TransportStaffDTO, principal: Principal) -> Transp
     if not visible:
         values["emergency_contact_name"] = None
         values["emergency_contact_phone"] = None
+        values["monthly_salary"] = None
+        values["salary_currency"] = None
     return TransportStaffResponse(**values, private_fields_visible=visible)
 
 
@@ -2363,6 +2365,9 @@ def _document_to_response(
     values = dataclasses.asdict(document)
     if not visible:
         values["number"] = None
+        values["file_name"] = None
+        values["file_content_type"] = None
+        values["has_attachment"] = False
     return StaffDocumentResponse(**values, private_fields_visible=visible)
 
 
@@ -2925,7 +2930,7 @@ async def update_staff_document(
 async def get_staff_document_attachment(
     document_id: str,
     principal: Principal = Depends(
-        require_permission(Permission("transport_ops.staff_documents.list"))
+        require_permission(Permission("transport_ops.staff_documents.manage"))
     ),
     service: TransportStaffApplicationService = Depends(get_transport_staff_service),
     uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
@@ -2936,7 +2941,10 @@ async def get_staff_document_attachment(
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

@@ -598,6 +598,8 @@ class RegisterTransportStaffRequest(BaseModel):
     role_id: str | None = None
     employee_ref: str | None = Field(default=None, max_length=64)
     start_date: date | None = None
+    monthly_salary: str = Field(min_length=1, max_length=15)
+    salary_currency: str = Field(min_length=3, max_length=3)
     emergency_contact_name: str | None = Field(default=None, max_length=200)
     emergency_contact_phone: str | None = None
     notes: str | None = None
@@ -612,6 +614,8 @@ class UpdateTransportStaffRequest(BaseModel):
     role_id: str | None = None
     employee_ref: str | None = Field(default=None, max_length=64)
     start_date: date | None = None
+    monthly_salary: str | None = Field(default=None, max_length=15)
+    salary_currency: str | None = Field(default=None, min_length=3, max_length=3)
     emergency_contact_name: str | None = Field(default=None, max_length=200)
     emergency_contact_phone: str | None = None
     notes: str | None = None
@@ -656,6 +660,8 @@ class TransportStaffResponse(BaseModel):
     role_name: str | None
     employee_ref: str | None
     start_date: date | None
+    monthly_salary: str | None
+    salary_currency: str | None
     status: str
     emergency_contact_name: str | None
     emergency_contact_phone: str | None
@@ -782,9 +788,9 @@ class RecordStaffDocumentRequest(BaseModel):
     expires_on: date | None = None
     notes: str | None = None
     replaces_id: str | None = None
-    file_name: str | None = None
-    file_content_type: str | None = None
-    file_data: str | None = None
+    file_name: str | None = Field(default=None, max_length=255)
+    file_content_type: str | None = Field(default=None, max_length=100)
+    file_data: str | None = Field(default=None, max_length=7_000_000)
 
 
 class UpdateStaffDocumentRequest(BaseModel):
@@ -794,9 +800,9 @@ class UpdateStaffDocumentRequest(BaseModel):
     issued_on: date | None = None
     expires_on: date | None = None
     notes: str | None = None
-    file_name: str | None = None
-    file_content_type: str | None = None
-    file_data: str | None = None
+    file_name: str | None = Field(default=None, max_length=255)
+    file_content_type: str | None = Field(default=None, max_length=100)
+    file_data: str | None = Field(default=None, max_length=7_000_000)
 
 
 class StaffDocumentResponse(BaseModel):

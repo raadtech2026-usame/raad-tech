@@ -700,6 +700,7 @@ class SqlAlchemyIncomeRepository(
         "category_id": FilterField(column="category_id"),
         "currency": FilterField(column="currency"),
         "occurred_on": FilterField(column="occurred_on"),
+        "reference": FilterField(column="reference"),
         "income_type": FilterField(column="income_type"),
         "vehicle_id": FilterField(column="vehicle_id"),
     }
@@ -814,6 +815,7 @@ class SqlAlchemyExpenseRepository(
         "vehicle_id": FilterField(column="vehicle_id"),
         "currency": FilterField(column="currency"),
         "occurred_on": FilterField(column="occurred_on"),
+        "reference": FilterField(column="reference"),
     }
     sortable_fields = {
         "amount": "amount",

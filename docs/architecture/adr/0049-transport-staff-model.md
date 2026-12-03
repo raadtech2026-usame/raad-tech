@@ -113,7 +113,9 @@ Parents see nothing about staff. A driver reads their own profile through `/me`.
   - default titles are seeded for existing organizations.
 - **`GET /drivers` and `/me/driver-profile` gain fields;** nothing is removed.
 - **Out of scope:**
-  - payroll, recruitment, attendance, leave, appraisal and benefits;
+  - general payroll, recruitment, attendance, leave, appraisal and benefits. Transport staff have
+    a monthly salary term and Org Admins can record salary payouts as school expenses; this does
+    not introduce a general payroll or payslip workflow;
   - absence and substitutes (Phase 2), incidents (Phase 3), compliance enforcement (Phase 4);
   - staff mobile flows and a non-driver login role (Phase 5).
 - **One person as both parent and staff:** remains two records, because logins are unique by

@@ -89,6 +89,7 @@ applies).
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
@@ -478,6 +479,8 @@ class TransportStaffModel(AuditedTableMixin, Base):
     )
     employee_ref: Mapped[str | None] = mapped_column(VARCHAR(64), nullable=True)
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    monthly_salary: Mapped[Decimal | None] = mapped_column(DECIMAL(12, 2), nullable=True)
+    salary_currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
     status: Mapped[str] = mapped_column(
         SqlEnum(*_TRANSPORT_STAFF_STATUS_VALUES, name="transport_staff_status"),
         nullable=False,

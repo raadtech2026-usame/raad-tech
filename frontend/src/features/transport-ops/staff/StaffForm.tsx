@@ -30,6 +30,8 @@ const schema = z.object({
   alternatePhone: optionalPhone,
   employeeRef: z.string().trim().max(64, "At most 64 characters"),
   startDate: z.string(),
+  monthlySalary: z.string().trim().refine((value) => value === "" || (/^\d{1,10}(\.\d{1,2})?$/.test(value) && Number(value) > 0), "Enter a monthly amount greater than zero"),
+  salaryCurrency: z.string().trim().regex(/^[A-Za-z]{3}$/, "Use a three-letter currency code"),
   emergencyContactName: z.string().trim().max(200, "At most 200 characters"),
   emergencyContactPhone: optionalPhone,
   notes: z.string().trim().max(500, "At most 500 characters"),
@@ -44,6 +46,8 @@ const EMPTY: FormValues = {
   alternatePhone: "",
   employeeRef: "",
   startDate: "",
+  monthlySalary: "",
+  salaryCurrency: "USD",
   emergencyContactName: "",
   emergencyContactPhone: "",
   notes: "",
@@ -57,6 +61,8 @@ function toValues(staff: Staff): FormValues {
     alternatePhone: staff.alternatePhone ?? "",
     employeeRef: staff.employeeRef ?? "",
     startDate: staff.startDate ?? "",
+    monthlySalary: staff.monthlySalary ?? "",
+    salaryCurrency: (staff.salaryCurrency ?? "USD").toUpperCase(),
     emergencyContactName: staff.emergencyContactName ?? "",
     emergencyContactPhone: staff.emergencyContactPhone ?? "",
     notes: staff.notes ?? "",
@@ -72,6 +78,8 @@ function toInput(values: FormValues): StaffProfileInput {
     alternatePhone: orNull(values.alternatePhone),
     employeeRef: orNull(values.employeeRef),
     startDate: orNull(values.startDate),
+    monthlySalary: orNull(values.monthlySalary),
+    salaryCurrency: values.monthlySalary.trim() ? values.salaryCurrency : null,
     emergencyContactName: orNull(values.emergencyContactName),
     emergencyContactPhone: orNull(values.emergencyContactPhone),
     notes: orNull(values.notes),
@@ -131,7 +139,13 @@ export function StaffForm({ open, onClose, staff, onSaved }: StaffFormProps) {
     },
   });
 
-  const onValid = handleSubmit((values) => mutation.mutate(values));
+  const onValid = handleSubmit((values) => {
+    if (!editing && !values.monthlySalary.trim()) {
+      toast.error("Monthly salary is required", "Enter the staff member's monthly bus-work salary.");
+      return;
+    }
+    mutation.mutate(values);
+  });
   // An archived title stays selectable only for someone who already holds it.
   const roles = (rolesQuery.data ?? []).filter((role) => !role.isArchived || role.id === staff?.roleId);
 
@@ -189,6 +203,14 @@ export function StaffForm({ open, onClose, staff, onSaved }: StaffFormProps) {
         <FormField label="Start date">
           <Input type="date" {...register("startDate")} aria-label="Start date" />
         </FormField>
+        <div className={styles.formRow}>
+          <FormField label="Monthly salary" hint={editing ? "Salary payments are recorded as bus operating expenses." : "Required for a new staff record."} error={errors.monthlySalary?.message}>
+            <Input type="number" min="0" step="0.01" {...register("monthlySalary")} aria-label="Monthly salary" />
+          </FormField>
+          <FormField label="Currency">
+            <Input maxLength={3} {...register("salaryCurrency", { setValueAs: (value: string) => value.toUpperCase() })} aria-label="Salary currency" />
+          </FormField>
+        </div>
         <div className={styles.formRow}>
           <FormField label="Emergency contact" hint="Visible to Org Admins only" error={errors.emergencyContactName?.message}>
             <Input {...register("emergencyContactName")} aria-label="Emergency contact name" />
