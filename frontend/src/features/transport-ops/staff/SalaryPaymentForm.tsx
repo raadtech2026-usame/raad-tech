@@ -12,7 +12,7 @@ import { Select } from "../../../shared/components/Select/Select";
 import { useToast } from "../../../shared/components/Toast/toastStore";
 import { ApiError } from "../../../shared/api/types";
 import { createCategory, listCategories, listExpenses, listVehiclesForPicker, recordExpense } from "../../school-erp/api";
-import { getStaff, listCrew, type Staff } from "./api";
+import { listCrew, type Staff } from "./api";
 
 const schema = z.object({
   period: z.string().regex(/^\d{4}-\d{2}$/, "Choose a salary month"),
