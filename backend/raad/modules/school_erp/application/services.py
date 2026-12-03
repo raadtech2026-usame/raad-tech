@@ -63,6 +63,8 @@ from raad.modules.school_erp.application.commands import (
     SetStudentBillingFeeCommand,
     UpdateFeePlanCommand,
     UpdateFinancialCategoryCommand,
+    UpdateExpenseCommand,
+    UpdateIncomeCommand,
     VoidExpenseCommand,
     VoidIncomeCommand,
     VoidParentPaymentCommand,
@@ -716,6 +718,37 @@ class SchoolErpApplicationService:
             await uow.commit()
             return income_to_dto(income)
 
+    async def update_income(
+        self, command: UpdateIncomeCommand, *, uow: SchoolErpUnitOfWork
+    ) -> IncomeDTO:
+        async with uow:
+            income = await uow.income.get(IncomeId(command.income_id))
+            if income is None:
+                raise NotFoundError("Income record not found")
+            _enforce_own_organization(
+                actor=command.actor, organization_id=str(income.organization_id)
+            )
+            category_id = await self._validate_category(
+                uow, command.category_id, expected=CategoryKind.INCOME
+            )
+            income.update_details(
+                category_id=category_id,
+                amount=Money(
+                    amount=_decimal(command.amount, field="amount"),
+                    currency=command.currency,
+                ),
+                occurred_on=command.occurred_on,
+                description=command.description,
+                reference=command.reference,
+                income_type=_income_type(command.income_type),
+                vehicle_id=VehicleId(command.vehicle_id) if command.vehicle_id else None,
+                clock=self._clock,
+                actor_id=command.actor.user_id,
+            )
+            uow.record_events(income.pull_domain_events())
+            await uow.commit()
+            return income_to_dto(income)
+
     async def record_expense(
         self, command: RecordExpenseCommand, *, uow: SchoolErpUnitOfWork
     ) -> ExpenseDTO:
@@ -758,6 +791,36 @@ class SchoolErpApplicationService:
             )
             expense.void(
                 reason=command.reason, clock=self._clock, actor_id=command.actor.user_id
+            )
+            uow.record_events(expense.pull_domain_events())
+            await uow.commit()
+            return expense_to_dto(expense)
+
+    async def update_expense(
+        self, command: UpdateExpenseCommand, *, uow: SchoolErpUnitOfWork
+    ) -> ExpenseDTO:
+        async with uow:
+            expense = await uow.expenses.get(ExpenseId(command.expense_id))
+            if expense is None:
+                raise NotFoundError("Expense record not found")
+            _enforce_own_organization(
+                actor=command.actor, organization_id=str(expense.organization_id)
+            )
+            category_id = await self._validate_category(
+                uow, command.category_id, expected=CategoryKind.EXPENSE
+            )
+            expense.update_details(
+                category_id=category_id,
+                amount=Money(
+                    amount=_decimal(command.amount, field="amount"),
+                    currency=command.currency,
+                ),
+                occurred_on=command.occurred_on,
+                description=command.description,
+                reference=command.reference,
+                vehicle_id=VehicleId(command.vehicle_id) if command.vehicle_id else None,
+                clock=self._clock,
+                actor_id=command.actor.user_id,
             )
             uow.record_events(expense.pull_domain_events())
             await uow.commit()

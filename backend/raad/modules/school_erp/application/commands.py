@@ -165,6 +165,20 @@ class RecordIncomeCommand:
 
 
 @dataclass(frozen=True)
+class UpdateIncomeCommand:
+    income_id: str
+    category_id: str | None
+    amount: str
+    currency: str
+    occurred_on: date
+    description: str | None
+    reference: str | None
+    actor: Principal
+    income_type: str = "other"
+    vehicle_id: str | None = None
+
+
+@dataclass(frozen=True)
 class VoidIncomeCommand:
     income_id: str
     reason: str | None
@@ -174,6 +188,19 @@ class VoidIncomeCommand:
 @dataclass(frozen=True)
 class RecordExpenseCommand:
     organization_id: str
+    category_id: str | None
+    amount: str
+    currency: str
+    occurred_on: date
+    description: str | None
+    reference: str | None
+    vehicle_id: str | None
+    actor: Principal
+
+
+@dataclass(frozen=True)
+class UpdateExpenseCommand:
+    expense_id: str
     category_id: str | None
     amount: str
     currency: str

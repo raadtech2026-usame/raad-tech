@@ -52,6 +52,8 @@ from raad.modules.school_erp.application.commands import (
     RecordExpenseCommand,
     RecordIncomeCommand,
     RecordStudentPaymentCommand,
+    UpdateExpenseCommand,
+    UpdateIncomeCommand,
     VoidStudentPaymentCommand,
 )
 from raad.modules.school_erp.application.ports import (
@@ -1318,6 +1320,80 @@ class UnattributedExpenseTests(_Base):
 
 
 class LedgerGuardTests(_Base):
+    async def test_income_can_be_updated_with_amount_and_bus_attribution(self) -> None:
+        entry = await self.service.record_income(
+            RecordIncomeCommand(
+                organization_id=ORG,
+                category_id=None,
+                amount="25.00",
+                currency="USD",
+                occurred_on=date(2026, 9, 1),
+                description="Bus collection",
+                reference=None,
+                actor=self.actor,
+                income_type="daily_vehicle",
+                vehicle_id=BUS_1,
+            ),
+            uow=self.uow,
+        )
+
+        updated = await self.service.update_income(
+            UpdateIncomeCommand(
+                income_id=entry.id,
+                category_id=None,
+                amount="35.50",
+                currency="USD",
+                occurred_on=date(2026, 9, 2),
+                description="Corrected collection",
+                reference="R-2",
+                actor=self.actor,
+                income_type="daily_vehicle",
+                vehicle_id=BUS_2,
+            ),
+            uow=self.uow,
+        )
+
+        self.assertEqual(updated.amount, "35.50")
+        self.assertEqual(updated.vehicle_id, BUS_2)
+        self.assertEqual(updated.description, "Corrected collection")
+        self.assertEqual(updated.occurred_on, date(2026, 9, 2))
+
+    async def test_expense_can_be_updated_with_amount_and_bus_attribution(self) -> None:
+        entry = await self.service.record_expense(
+            RecordExpenseCommand(
+                organization_id=ORG,
+                category_id=None,
+                amount="25.00",
+                currency="USD",
+                occurred_on=date(2026, 9, 1),
+                description="Fuel",
+                reference=None,
+                vehicle_id=BUS_1,
+                actor=self.actor,
+            ),
+            uow=self.uow,
+        )
+
+        updated = await self.service.update_expense(
+            UpdateExpenseCommand(
+                expense_id=entry.id,
+                category_id=None,
+                amount="40.00",
+                currency="USD",
+                occurred_on=date(2026, 9, 2),
+                description="Corrected fuel cost",
+                reference="R-2",
+                vehicle_id=BUS_2,
+                actor=self.actor,
+            ),
+            uow=self.uow,
+        )
+
+        self.assertEqual(updated.amount, "40.00")
+        self.assertEqual(updated.vehicle_id, BUS_2)
+        self.assertEqual(updated.description, "Corrected fuel cost")
+        self.assertEqual(updated.occurred_on, date(2026, 9, 2))
+
     async def test_income_cannot_be_filed_under_an_expense_category(self) -> None:
         expense_category = await self._expense_category()
         with self.assertRaises(DomainError):

@@ -16,6 +16,8 @@ vi.mock("./api", async (importOriginal) => ({
   listVehiclesForPicker: vi.fn(),
   voidIncome: vi.fn(),
   voidExpense: vi.fn(),
+  updateIncome: vi.fn(),
+  updateExpense: vi.fn(),
   updateCategory: vi.fn(),
   listVehicleFinance: vi.fn(),
   getVehicleFinanceReport: vi.fn(),
@@ -50,6 +52,8 @@ import {
   updateCategory,
   voidExpense,
   voidIncome,
+  updateExpense,
+  updateIncome,
   type FinancialCategory,
   type LedgerEntry,
 } from "./api";
@@ -714,6 +718,73 @@ describe("OrgFinancePage", () => {
 
     await waitFor(() =>
       expect(voidExpense).toHaveBeenCalledWith("exp-1", "Fuel receipt entered twice"),
+    );
+  });
+
+  it("edits an existing expense and sends the revised amount", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listExpenses).mockResolvedValue({
+      data: [EXPENSE_ENTRY],
+      page: { total: 1, page: 1, pageSize: 25 },
+    });
+    vi.mocked(updateExpense).mockResolvedValue({ ...EXPENSE_ENTRY, amount: "80.00" });
+    renderPage();
+    await screen.findByText("2026-09-PARENT1");
+
+    await user.click(screen.getByRole("tab", { name: "Expenses" }));
+    await screen.findByText("Fuel");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByDisplayValue("75.00")).toBeInTheDocument();
+    await user.clear(within(drawer).getByLabelText("Amount"));
+    await user.type(within(drawer).getByLabelText("Amount"), "80.00");
+    await user.click(within(drawer).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(updateExpense).toHaveBeenCalledWith(
+        "exp-1",
+        expect.objectContaining({ amount: "80.00", vehicleId: "bus-1" }),
+      ),
+    );
+  });
+
+  it("edits an existing income and keeps its bus income type", async () => {
+    const user = userEvent.setup();
+    const incomeEntry: LedgerEntry = {
+      ...EXPENSE_ENTRY,
+      id: "inc-1",
+      amount: "25.00",
+      description: "Daily collection",
+      incomeType: "daily_vehicle",
+    };
+    vi.mocked(listIncome).mockResolvedValue({
+      data: [incomeEntry],
+      page: { total: 1, page: 1, pageSize: 25 },
+    });
+    vi.mocked(updateIncome).mockResolvedValue({ ...incomeEntry, amount: "35.00" });
+    renderPage();
+    await screen.findByText("2026-09-PARENT1");
+
+    await user.click(screen.getByRole("tab", { name: "Income" }));
+    await screen.findByText("Daily collection");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByDisplayValue("25.00")).toBeInTheDocument();
+    await user.clear(within(drawer).getByLabelText("Amount"));
+    await user.type(within(drawer).getByLabelText("Amount"), "35.00");
+    await user.click(within(drawer).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(updateIncome).toHaveBeenCalledWith(
+        "inc-1",
+        expect.objectContaining({
+          amount: "35.00",
+          incomeType: "daily_vehicle",
+          vehicleId: "bus-1",
+        }),
+      ),
     );
   });
 

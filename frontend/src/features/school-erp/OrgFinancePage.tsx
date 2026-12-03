@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   Info,
   Landmark,
+  Pencil,
   Plus,
   ReceiptText,
   Tags,
@@ -172,6 +173,7 @@ export function OrgFinancePage() {
     mode: "income" | "expense";
     incomeType?: IncomeType;
     vehicleId?: string | null;
+    entry?: LedgerEntry;
   } | null>(null);
   const [incomeTypeFilter, setIncomeTypeFilter] = useState<IncomeType | "all">("all");
   const [voidingLedgerEntry, setVoidingLedgerEntry] = useState<{
@@ -752,13 +754,28 @@ export function OrgFinancePage() {
                           </td>
                           <td className={styles.rowAction}>
                             {canManage && !e.isVoided && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => setVoidingLedgerEntry({ entry: e, kind: tab === "income" ? "income" : "expense" })}
-                              >
-                                Void
-                              </Button>
+                              <div className={styles.rowActions}>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  leadingIcon={<Pencil size={13} />}
+                                  onClick={() => setLedgerForm({
+                                    mode: tab === "income" ? "income" : "expense",
+                                    incomeType: e.incomeType,
+                                    vehicleId: e.vehicleId,
+                                    entry: e,
+                                  })}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setVoidingLedgerEntry({ entry: e, kind: tab === "income" ? "income" : "expense" })}
+                                >
+                                  Void
+                                </Button>
+                              </div>
                             )}
                           </td>
                         </tr>
@@ -1061,6 +1078,7 @@ export function OrgFinancePage() {
         currency={currency}
         defaultIncomeType={ledgerForm?.incomeType ?? "other"}
         defaultVehicleId={ledgerForm?.vehicleId ?? null}
+        editingEntry={ledgerForm?.entry ?? null}
       />
 
       <ConfirmDialog

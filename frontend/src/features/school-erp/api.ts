@@ -624,6 +624,68 @@ export async function recordIncome(input: {
   return toLedgerEntry(wire);
 }
 
+export async function updateIncome(
+  incomeId: string,
+  input: {
+    amount: string;
+    currency: string;
+    occurredOn: string;
+    incomeType: IncomeType;
+    vehicleId?: string | null;
+    categoryId?: string | null;
+    description?: string | null;
+    reference?: string | null;
+  },
+): Promise<LedgerEntry> {
+  const wire = await apiRequest<LedgerWire>(
+    `/school-finance/income/${encodeURIComponent(incomeId)}`,
+    {
+      method: "PATCH",
+      body: {
+        amount: input.amount,
+        currency: input.currency,
+        occurred_on: input.occurredOn,
+        income_type: input.incomeType,
+        vehicle_id: input.vehicleId ?? null,
+        category_id: input.categoryId ?? null,
+        description: input.description ?? null,
+        reference: input.reference ?? null,
+      },
+    },
+  );
+  return toLedgerEntry(wire);
+}
+
+export async function updateExpense(
+  expenseId: string,
+  input: {
+    amount: string;
+    currency: string;
+    occurredOn: string;
+    vehicleId?: string | null;
+    categoryId?: string | null;
+    description?: string | null;
+    reference?: string | null;
+  },
+): Promise<LedgerEntry> {
+  const wire = await apiRequest<LedgerWire>(
+    `/school-finance/expenses/${encodeURIComponent(expenseId)}`,
+    {
+      method: "PATCH",
+      body: {
+        amount: input.amount,
+        currency: input.currency,
+        occurred_on: input.occurredOn,
+        vehicle_id: input.vehicleId ?? null,
+        category_id: input.categoryId ?? null,
+        description: input.description ?? null,
+        reference: input.reference ?? null,
+      },
+    },
+  );
+  return toLedgerEntry(wire);
+}
+
 /* ---- Student-level finance (ADR-0047 §2) ------------------------------------------------- */
 
 export interface StudentCharge {

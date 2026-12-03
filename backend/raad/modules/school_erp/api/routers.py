@@ -132,6 +132,8 @@ from raad.modules.school_erp.application.commands import (
     SetStudentBillingFeeCommand,
     UpdateFeePlanCommand,
     UpdateFinancialCategoryCommand,
+    UpdateExpenseCommand,
+    UpdateIncomeCommand,
     VoidExpenseCommand,
     VoidIncomeCommand,
     VoidParentPaymentCommand,
@@ -774,6 +776,39 @@ async def record_income(
     return _income_response(dto)
 
 
+@school_finance_router.patch(
+    "/income/{income_id}",
+    response_model=IncomeResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update an income record",
+)
+async def update_income(
+    income_id: str,
+    body: RecordIncomeRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.income.manage"))
+    ),
+    service: SchoolErpApplicationService = Depends(get_school_erp_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> IncomeResponse:
+    dto = await service.update_income(
+        UpdateIncomeCommand(
+            income_id=income_id,
+            category_id=body.category_id,
+            amount=body.amount,
+            currency=body.currency,
+            occurred_on=body.occurred_on,
+            description=body.description,
+            reference=body.reference,
+            actor=principal,
+            income_type=body.income_type,
+            vehicle_id=body.vehicle_id,
+        ),
+        uow=uow,
+    )
+    return _income_response(dto)
+
+
 @school_finance_router.post(
     "/income/{income_id}/void",
     response_model=IncomeResponse,
@@ -841,6 +876,38 @@ async def record_expense(
     dto = await service.record_expense(
         RecordExpenseCommand(
             organization_id=_resolve_organization_id(principal, body.organization_id),
+            category_id=body.category_id,
+            amount=body.amount,
+            currency=body.currency,
+            occurred_on=body.occurred_on,
+            description=body.description,
+            reference=body.reference,
+            vehicle_id=body.vehicle_id,
+            actor=principal,
+        ),
+        uow=uow,
+    )
+    return _expense_response(dto)
+
+
+@school_finance_router.patch(
+    "/expenses/{expense_id}",
+    response_model=ExpenseResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update an expense record",
+)
+async def update_expense(
+    expense_id: str,
+    body: RecordExpenseRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.expenses.manage"))
+    ),
+    service: SchoolErpApplicationService = Depends(get_school_erp_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> ExpenseResponse:
+    dto = await service.update_expense(
+        UpdateExpenseCommand(
+            expense_id=expense_id,
             category_id=body.category_id,
             amount=body.amount,
             currency=body.currency,

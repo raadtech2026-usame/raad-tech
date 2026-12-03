@@ -433,6 +433,43 @@ def income_recorded(
     )
 
 
+def income_updated(
+    *,
+    income_id: str,
+    organization_id: str,
+    category_id: str | None,
+    amount: Decimal,
+    currency: str,
+    occurred_on: str,
+    income_type: str,
+    vehicle_id: str | None,
+    description: str | None,
+    reference: str | None,
+    occurred_at: datetime,
+    actor_id: str | None = None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="school_erp.IncomeUpdated",
+        aggregate_type="Income",
+        aggregate_id=income_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "income_id": income_id,
+            "organization_id": organization_id,
+            "category_id": category_id,
+            "amount": _money(amount),
+            "currency": currency,
+            "occurred_on": occurred_on,
+            "income_type": income_type,
+            "vehicle_id": vehicle_id,
+            "description": description,
+            "reference": reference,
+            "actor_id": actor_id,
+        },
+    )
+
+
 def income_voided(
     *,
     income_id: str,
@@ -477,6 +514,41 @@ def expense_recorded(
             "currency": currency,
             "occurred_on": occurred_on,
             "vehicle_id": vehicle_id,
+            "actor_id": actor_id,
+        },
+    )
+
+
+def expense_updated(
+    *,
+    expense_id: str,
+    organization_id: str,
+    category_id: str | None,
+    amount: Decimal,
+    currency: str,
+    occurred_on: str,
+    vehicle_id: str | None,
+    description: str | None,
+    reference: str | None,
+    occurred_at: datetime,
+    actor_id: str | None = None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="school_erp.ExpenseUpdated",
+        aggregate_type="Expense",
+        aggregate_id=expense_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "expense_id": expense_id,
+            "organization_id": organization_id,
+            "category_id": category_id,
+            "amount": _money(amount),
+            "currency": currency,
+            "occurred_on": occurred_on,
+            "vehicle_id": vehicle_id,
+            "description": description,
+            "reference": reference,
             "actor_id": actor_id,
         },
     )

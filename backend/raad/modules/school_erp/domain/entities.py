@@ -904,6 +904,51 @@ class Income(_AggregateRoot):
         )
         return income
 
+    def update_details(
+        self,
+        *,
+        category_id: FinancialCategoryId | None,
+        amount: Money,
+        occurred_on: date,
+        description: str | None,
+        reference: str | None,
+        income_type: IncomeType,
+        vehicle_id: VehicleId | None,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        if self.is_voided:
+            raise RuleViolationError("A voided income record cannot be edited")
+        _validate_description(description)
+        if amount.amount <= _ZERO:
+            raise DomainError("Income amount must be greater than zero")
+        if income_type is IncomeType.DAILY_VEHICLE and vehicle_id is None:
+            raise DomainError("Daily vehicle income must name the vehicle that collected it")
+        self.category_id = category_id
+        self.amount = amount
+        self.occurred_on = occurred_on
+        self.description = description
+        self.reference = reference
+        self.income_type = income_type
+        self.vehicle_id = vehicle_id
+        self.updated_at = clock.now()
+        self._record(
+            erp_events.income_updated(
+                income_id=str(self.id),
+                organization_id=str(self.organization_id),
+                category_id=str(category_id) if category_id else None,
+                amount=amount.amount,
+                currency=amount.currency,
+                occurred_on=occurred_on.isoformat(),
+                income_type=income_type.value,
+                vehicle_id=str(vehicle_id) if vehicle_id else None,
+                description=description,
+                reference=reference,
+                occurred_at=self.updated_at,
+                actor_id=actor_id,
+            )
+        )
+
     def void(self, *, reason: str | None, clock: Clock, actor_id: str | None = None) -> None:
         if self.is_voided:
             return
@@ -1020,6 +1065,46 @@ class Expense(_AggregateRoot):
             )
         )
         return expense
+
+    def update_details(
+        self,
+        *,
+        category_id: FinancialCategoryId | None,
+        amount: Money,
+        occurred_on: date,
+        description: str | None,
+        reference: str | None,
+        vehicle_id: VehicleId | None,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        if self.is_voided:
+            raise RuleViolationError("A voided expense record cannot be edited")
+        _validate_description(description)
+        if amount.amount <= _ZERO:
+            raise DomainError("Expense amount must be greater than zero")
+        self.category_id = category_id
+        self.amount = amount
+        self.occurred_on = occurred_on
+        self.description = description
+        self.reference = reference
+        self.vehicle_id = vehicle_id
+        self.updated_at = clock.now()
+        self._record(
+            erp_events.expense_updated(
+                expense_id=str(self.id),
+                organization_id=str(self.organization_id),
+                category_id=str(category_id) if category_id else None,
+                amount=amount.amount,
+                currency=amount.currency,
+                occurred_on=occurred_on.isoformat(),
+                vehicle_id=str(vehicle_id) if vehicle_id else None,
+                description=description,
+                reference=reference,
+                occurred_at=self.updated_at,
+                actor_id=actor_id,
+            )
+        )
 
     def void(self, *, reason: str | None, clock: Clock, actor_id: str | None = None) -> None:
         if self.is_voided:

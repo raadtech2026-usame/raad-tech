@@ -16,7 +16,10 @@ import {
   listVehiclesForPicker,
   recordExpense,
   recordIncome,
+  updateExpense,
+  updateIncome,
   type IncomeType,
+  type LedgerEntry,
 } from "./api";
 import styles from "./forms.module.css";
 
@@ -69,6 +72,7 @@ export interface LedgerEntryFormProps {
   defaultIncomeType?: IncomeType;
   /** Pre-selects the bus — the Vehicle finance drawer's own "record income/expense" actions. */
   defaultVehicleId?: string | null;
+  editingEntry?: LedgerEntry | null;
 }
 
 function today(): string {
@@ -82,6 +86,7 @@ export function LedgerEntryForm({
   currency,
   defaultIncomeType = "other",
   defaultVehicleId = null,
+  editingEntry = null,
 }: LedgerEntryFormProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -102,7 +107,9 @@ export function LedgerEntryForm({
   });
 
   const matchingCategories = (categories.data?.data ?? []).filter(
-    (category) => category.kind === mode && category.status === "active",
+    (category) =>
+      category.kind === mode &&
+      (category.status === "active" || category.id === editingEntry?.categoryId),
   );
 
   const {
@@ -121,17 +128,17 @@ export function LedgerEntryForm({
   useEffect(() => {
     if (open) {
       reset({
-        amount: "",
-        currency,
-        occurredOn: today(),
-        categoryId: "",
-        vehicleId: defaultVehicleId ?? "",
-        incomeType: defaultIncomeType,
-        description: "",
-        reference: "",
+        amount: editingEntry?.amount ?? "",
+        currency: editingEntry?.currency ?? currency,
+        occurredOn: editingEntry?.occurredOn ?? today(),
+        categoryId: editingEntry?.categoryId ?? "",
+        vehicleId: editingEntry?.vehicleId ?? defaultVehicleId ?? "",
+        incomeType: editingEntry?.incomeType ?? defaultIncomeType,
+        description: editingEntry?.description ?? "",
+        reference: editingEntry?.reference ?? "",
       });
     }
-  }, [open, mode, currency, reset, defaultIncomeType, defaultVehicleId]);
+  }, [open, mode, currency, reset, defaultIncomeType, defaultVehicleId, editingEntry]);
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) => {
@@ -144,22 +151,34 @@ export function LedgerEntryForm({
         reference: values.reference || null,
       };
       return isIncome
-        ? recordIncome({ ...common, incomeType: values.incomeType, vehicleId: values.vehicleId || null })
-        : recordExpense({ ...common, vehicleId: values.vehicleId || null });
+        ? editingEntry
+          ? updateIncome(editingEntry.id, {
+              ...common,
+              incomeType: values.incomeType,
+              vehicleId: values.vehicleId || null,
+            })
+          : recordIncome({ ...common, incomeType: values.incomeType, vehicleId: values.vehicleId || null })
+        : editingEntry
+          ? updateExpense(editingEntry.id, { ...common, vehicleId: values.vehicleId || null })
+          : recordExpense({ ...common, vehicleId: values.vehicleId || null });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["school-finance"] });
       toast.success(
-        isIncome ? "Income recorded" : "Expense recorded",
+        editingEntry
+          ? isIncome ? "Income updated" : "Expense updated"
+          : isIncome ? "Income recorded" : "Expense recorded",
         isIncome
-          ? "Added to income. Profit & Loss, the bus's finance and reports are updated."
-          : "Added to expenses. Profit & Loss, per-bus cost and reports are updated.",
+          ? "Income, Profit & Loss, the bus's finance and reports are updated."
+          : "Expenses, Profit & Loss, per-bus cost and reports are updated.",
       );
       onClose();
     },
     onError: (error) => {
       toast.error(
-        isIncome ? "Could not record the income" : "Could not record the expense",
+        editingEntry
+          ? isIncome ? "Could not update the income" : "Could not update the expense"
+          : isIncome ? "Could not record the income" : "Could not record the expense",
         error instanceof ApiError ? error.message : "Something went wrong. Please try again.",
       );
     },
@@ -177,7 +196,7 @@ export function LedgerEntryForm({
       icon={isIncome ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
       iconTint="var(--color-brand-primary-tint)"
       iconColor="var(--color-brand-primary)"
-      title={isIncome ? "Record income" : "Record an expense"}
+      title={editingEntry ? (isIncome ? "Edit income" : "Edit expense") : isIncome ? "Record income" : "Record an expense"}
       subtitle={
         isIncome
           ? "Daily bus collections and other non-student income"
@@ -189,7 +208,7 @@ export function LedgerEntryForm({
             Cancel
           </Button>
           <Button type="submit" form="ledger-entry-form" loading={mutation.isPending}>
-            {isIncome ? "Record income" : "Record expense"}
+            {editingEntry ? "Save changes" : isIncome ? "Record income" : "Record expense"}
           </Button>
         </>
       }
@@ -267,7 +286,7 @@ export function LedgerEntryForm({
             <option value="">Uncategorised</option>
             {matchingCategories.map((category) => (
               <option key={category.id} value={category.id}>
-                {category.name}
+                {category.name}{category.status === "inactive" ? " (archived)" : ""}
               </option>
             ))}
           </Select>
