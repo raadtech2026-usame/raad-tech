@@ -463,6 +463,7 @@ export interface ParentFinancialSummary {
   totalPaid: string;
   outstanding: string;
   status: ParentPaymentStatus;
+  latestInvoiceStatus?: ParentPaymentStatus;
   children: ParentChildFinancial[];
 }
 
@@ -483,6 +484,7 @@ interface ParentFinancialSummaryWire {
   total_paid: string;
   outstanding: string;
   status: string;
+  latest_invoice_status?: string;
   children: ParentChildFinancialWire[];
 }
 
@@ -494,6 +496,9 @@ function toParentFinancialSummary(wire: ParentFinancialSummaryWire): ParentFinan
     totalPaid: wire.total_paid,
     outstanding: wire.outstanding,
     status: wire.status as ParentPaymentStatus,
+    ...(wire.latest_invoice_status
+      ? { latestInvoiceStatus: wire.latest_invoice_status as ParentPaymentStatus }
+      : {}),
     children: wire.children.map((child) => ({
       studentId: child.student_id,
       fullName: child.full_name,

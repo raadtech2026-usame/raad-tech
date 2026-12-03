@@ -382,6 +382,7 @@ class ParentFinancialSummaryResponse(BaseModel):
     #: own docstring for why the fourth value exists.
     status: str
     children: list[ParentChildFinancialResponse]
+    latest_invoice_status: str = "no_invoices"
 
 
 # ---- ParentBillingProfile / ParentInvoice — real aggregates (ADR-0042, 2026-09-11) -----------

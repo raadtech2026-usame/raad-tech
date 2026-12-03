@@ -398,6 +398,9 @@ class ParentFinancialSummaryDTO:
     (no fee plan billed yet) genuinely owes nothing — reporting that as `unpaid` would read as a
     debt that does not exist. Every consumer must treat `no_invoices` as a neutral, not alarming,
     state.
+
+    `latest_invoice_status` reflects only the newest non-cancelled invoice. Parent lists use it so
+    an older paid invoice plus a newer unpaid invoice is not shown as a partial payment.
     """
 
     parent_id: str
@@ -407,6 +410,7 @@ class ParentFinancialSummaryDTO:
     outstanding: str
     status: str
     children: list[ParentChildFinancialDTO]
+    latest_invoice_status: str = "no_invoices"
 
 
 # ==============================================================================================

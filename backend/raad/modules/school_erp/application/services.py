@@ -265,6 +265,14 @@ def _money(value: Decimal) -> str:
     return f"{value:.2f}"
 
 
+def _latest_parent_invoice_status(invoice: ParentInvoice | None) -> str:
+    if invoice is None:
+        return "no_invoices"
+    if invoice.status == ParentInvoiceStatus.PARTIAL:
+        return "partially_paid"
+    return invoice.status.value
+
+
 def _payment_method(value: str) -> StudentPaymentMethod:
     try:
         return StudentPaymentMethod(value)
@@ -2612,6 +2620,12 @@ class ParentFinanceApplicationService:
             invoices = invoices_by_parent.get(pid, [])
             billable = [inv for inv in invoices if inv.status != ParentInvoiceStatus.CANCELLED]
             currency = billable[0].amount.currency if billable else _PARENT_FINANCE_DEFAULT_CURRENCY
+            latest_invoice = max(
+                billable,
+                key=lambda inv: (inv.period.value, inv.created_at),
+                default=None,
+            )
+            latest_invoice_status = _latest_parent_invoice_status(latest_invoice)
 
             per_child_due: dict[str, Decimal] = {child.student_id: _ZERO for child in children}
             per_child_paid: dict[str, Decimal] = {child.student_id: _ZERO for child in children}
@@ -2665,6 +2679,7 @@ class ParentFinanceApplicationService:
                     outstanding=_money(total_outstanding),
                     status=summary_status,
                     children=child_dtos,
+                    latest_invoice_status=latest_invoice_status,
                 )
             )
 
@@ -2687,6 +2702,12 @@ class ParentFinanceApplicationService:
         async with school_erp_uow:
             invoices = await school_erp_uow.parent_invoices.list_for_parent(ParentId(parent_id))
         billable = [inv for inv in invoices if inv.status != ParentInvoiceStatus.CANCELLED]
+        latest_invoice = max(
+            billable,
+            key=lambda inv: (inv.period.value, inv.created_at),
+            default=None,
+        )
+        latest_invoice_status = _latest_parent_invoice_status(latest_invoice)
         _ensure_single_currency(
             {inv.amount.currency for inv in billable},
             figure="This family's financial summary",
@@ -2744,6 +2765,7 @@ class ParentFinanceApplicationService:
             outstanding=_money(total_outstanding),
             status=summary_status,
             children=child_dtos,
+            latest_invoice_status=latest_invoice_status,
         )
 
 

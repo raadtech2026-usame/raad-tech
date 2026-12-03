@@ -653,7 +653,10 @@ export function ParentsPage() {
     if (paymentFilter === "all") {
       return rows;
     }
-    return rows.filter((row) => financialByParentId.get(row.id)?.status === paymentFilter);
+    return rows.filter((row) => {
+      const summary = financialByParentId.get(row.id);
+      return (summary?.latestInvoiceStatus ?? summary?.status) === paymentFilter;
+    });
   }, [rows, paymentFilter, financialByParentId]);
 
   const statusMutation = useMutation({
@@ -727,12 +730,12 @@ export function ParentsPage() {
       },
       {
         id: "paymentStatus",
-        header: "Payment status",
+        header: "Latest invoice",
         cell: ({ row }) => {
           const summary = financialByParentId.get(row.original.id);
           return summary ? (
-            <Badge variant={paymentStatusTone(summary.status)} dot>
-              {paymentStatusLabel(summary.status)}
+            <Badge variant={paymentStatusTone(summary.latestInvoiceStatus ?? summary.status)} dot>
+              {paymentStatusLabel(summary.latestInvoiceStatus ?? summary.status)}
             </Badge>
           ) : (
             <Skeleton width={70} height={14} />
@@ -761,7 +764,10 @@ export function ParentsPage() {
           value: formatParentAmount(financialSummary.outstanding, financialSummary.currency),
           color: financialSummary.outstanding !== "0.00" ? "var(--color-danger)" : undefined,
         },
-        { key: "Payment status", value: paymentStatusLabel(financialSummary.status) },
+        {
+          key: "Latest invoice status",
+          value: paymentStatusLabel(financialSummary.latestInvoiceStatus ?? financialSummary.status),
+        },
       ]
     : undefined;
 
@@ -791,7 +797,7 @@ export function ParentsPage() {
 
       <div className={styles.toolbar}>
         <label className={styles.paymentFilterLabel}>
-          Payment status (this page)
+          Latest invoice status (this page)
           <select
             className={styles.paymentFilterSelect}
             value={paymentFilter}
