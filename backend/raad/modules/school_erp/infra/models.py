@@ -271,6 +271,13 @@ class ExpenseModel(AuditedTableMixin, Base):
     __table_args__ = (
         Index("ix_erp_expenses__org_occurred", "organization_id", "occurred_on"),
         Index("ix_erp_expenses__org_vehicle", "organization_id", "vehicle_id"),
+        Index(
+            "ux_erp_expenses__salary_reference",
+            "organization_id",
+            "reference",
+            unique=True,
+            postgresql_where=text("reference LIKE 'SALARY-%' AND reference IS NOT NULL"),
+        ),
     )
 
 
