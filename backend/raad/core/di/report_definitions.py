@@ -910,7 +910,11 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
         # own defining filter, applied on top of whatever `status` the caller narrowed to (a
         # `status=paid` selection here correctly yields nothing, honestly, rather than showing
         # settled invoices under a "money still owed" title).
-        unpaid = [row for row in page.data if Decimal(row.balance_due) > 0]
+        receivable_invoices = [
+            row
+            for row in page.data
+            if row.status != "cancelled" and Decimal(row.balance_due) > 0
+        ]
         rows = [
             [
                 row.parent_name,
@@ -921,15 +925,17 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
                 row.balance_due,
                 row.status.replace("_", " ").title(),
             ]
-            for row in unpaid
+            for row in receivable_invoices
         ]
-        total = sum((Decimal(row.balance_due) for row in unpaid), Decimal("0.00"))
+        total = sum(
+            (Decimal(row.balance_due) for row in receivable_invoices), Decimal("0.00")
+        )
         return ReportTable(
             title="Receivables",
             subtitle="Money currently owed to the organization by Parents",
             headers=["Parent", "Children", "Period", "Amount", "Paid", "Receivable", "Status"],
             rows=rows,
-            metadata={"Unpaid invoices": str(len(unpaid))},
+            metadata={"Invoices with receivable": str(len(receivable_invoices))},
             numeric_columns=[3, 4, 5],
             total_row=["TOTAL RECEIVABLES", "", "", "", "", f"{total:.2f}", ""],
         )
