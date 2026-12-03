@@ -759,7 +759,10 @@ class SchoolErpApplicationService:
             if command.reference and command.reference.startswith("SALARY-"):
                 existing_salary = await uow.expenses.list_page(
                     OffsetPageRequest(page=1, page_size=1),
-                    filters=[FilterCondition(field="reference", op="eq", value=command.reference)],
+                    filters=[
+                        FilterCondition(field="reference", op="eq", value=command.reference),
+                        FilterCondition(field="is_voided", op="eq", value="false"),
+                    ],
                 )
                 if existing_salary.total:
                     raise ConflictError("A salary payment for this staff member and month is already recorded.")

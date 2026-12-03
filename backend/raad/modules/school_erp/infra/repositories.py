@@ -816,6 +816,7 @@ class SqlAlchemyExpenseRepository(
         "currency": FilterField(column="currency"),
         "occurred_on": FilterField(column="occurred_on"),
         "reference": FilterField(column="reference"),
+        "is_voided": FilterField(column="is_voided", value_type=bool),
     }
     sortable_fields = {
         "amount": "amount",

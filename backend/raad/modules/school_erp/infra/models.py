@@ -276,7 +276,9 @@ class ExpenseModel(AuditedTableMixin, Base):
             "organization_id",
             "reference",
             unique=True,
-            postgresql_where=text("reference LIKE 'SALARY-%' AND reference IS NOT NULL"),
+            postgresql_where=text(
+                "reference LIKE 'SALARY-%' AND reference IS NOT NULL AND is_voided = false"
+            ),
         ),
     )
 

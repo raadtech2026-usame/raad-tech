@@ -50,6 +50,7 @@ import {
   type IncomeType,
   type LedgerEntry,
 } from "./api";
+import { BusSalaryStatus } from "./BusSalaryStatus";
 import { CategoryForm } from "./CategoryForm";
 import { LedgerEntryForm } from "./LedgerEntryForm";
 import { VehicleFinanceSection, type VehicleLedgerAction } from "./VehicleFinanceSection";
@@ -191,6 +192,8 @@ export function OrgFinancePage() {
   const [invoiceDateFrom, setInvoiceDateFrom] = useState("");
   const [invoiceDateTo, setInvoiceDateTo] = useState("");
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<ParentInvoiceStatus | "all">("all");
+  const [expenseVehicleFilter, setExpenseVehicleFilter] = useState("");
+  const [expenseSalaryPeriod, setExpenseSalaryPeriod] = useState(currentPeriod());
   const [invoicePage, setInvoicePage] = useState(1);
   const [viewingInvoice, setViewingInvoice] = useState<ParentInvoiceSummary | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
@@ -259,8 +262,11 @@ export function OrgFinancePage() {
     enabled: tab === "income",
   });
   const expenses = useQuery({
-    queryKey: ["school-finance", "expenses"],
-    queryFn: () => listExpenses(LIST_PARAMS),
+    queryKey: ["school-finance", "expenses", expenseVehicleFilter],
+    queryFn: () => listExpenses({
+      ...LIST_PARAMS,
+      filters: expenseVehicleFilter ? { vehicle_id: expenseVehicleFilter } : {},
+    }),
     staleTime: 30_000,
     enabled: tab === "expenses",
   });
@@ -651,6 +657,35 @@ export function OrgFinancePage() {
                       ))}
                     </Select>
                   </FormField>
+                </CardBody>
+              )}
+              {tab === "expenses" && (
+                <CardBody className={styles.filterRow}>
+                  <FormField label="Vehicle">
+                    <Select
+                      value={expenseVehicleFilter}
+                      onChange={(event) => setExpenseVehicleFilter(event.target.value)}
+                      aria-label="Filter expenses by vehicle"
+                    >
+                      <option value="">All Vehicles</option>
+                      {(vehicleLookup.data ?? []).map((vehicle) => (
+                        <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>
+                      ))}
+                    </Select>
+                  </FormField>
+                  <FormField label="Salary month">
+                    <Input
+                      type="month"
+                      value={expenseSalaryPeriod}
+                      onChange={(event) => setExpenseSalaryPeriod(event.target.value)}
+                      aria-label="Salary status month"
+                    />
+                  </FormField>
+                </CardBody>
+              )}
+              {tab === "expenses" && expenseVehicleFilter && (
+                <CardBody>
+                  <BusSalaryStatus vehicleId={expenseVehicleFilter} period={expenseSalaryPeriod} />
                 </CardBody>
               )}
               {tab === "income" && (

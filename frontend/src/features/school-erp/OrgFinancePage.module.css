@@ -261,6 +261,30 @@
   color: var(--color-text-secondary);
 }
 
+.salaryStatus {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.salaryStatusHeading h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--color-text-primary);
+}
+
+.salaryStatusHeading p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.salaryStatusLoading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 /* Sub-label under a P&L line, naming where that figure comes from. Cheap to add and it is what
    makes "derived, not entered" legible on the page rather than only in the docs. */
 .pnlHint {
