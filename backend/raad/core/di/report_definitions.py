@@ -1171,10 +1171,16 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
         vehicle_names = await _vehicle_names(
             container, request, set(parent_vehicle.values())
         )
+        parent_service: ParentApplicationService = container.resolve(ParentApplicationService)
+        parents = await parent_service.list_parents_by_ids(
+            sorted({row.parent_id for row in page.data}), uow=transport_uow
+        )
+        parent_phones = {parent.id: parent.phone or "—" for parent in parents}
         rows = [
             [
                 _vehicle_label(vehicle_names, parent_vehicle.get(row.parent_id)),
                 row.parent_name,
+                parent_phones.get(row.parent_id, "—"),
                 str(row.children_count),
                 row.period,
                 row.invoice_number,
@@ -1201,16 +1207,16 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             )
         return ReportTable(
             title="Parent Invoice Report",
-            subtitle="Parent invoices with each family's current bus assignment",
+            subtitle="Parent invoices with contact numbers and each family's current bus assignment",
             headers=[
-                "Vehicle", "Parent", "Children", "Period", "Invoice", "Amount",
+                "Vehicle", "Parent", "Parent Phone", "Children", "Period", "Invoice", "Amount",
                 "Paid", "Receivable", "Status",
             ],
             rows=rows,
             metadata=metadata,
-            numeric_columns=[5, 6, 7],
+            numeric_columns=[6, 7, 8],
             total_row=[
-                "", "TOTAL", "", "", "", f"{billed:.2f}", f"{paid:.2f}",
+                "", "TOTAL", "", "", "", "", f"{billed:.2f}", f"{paid:.2f}",
                 f"{outstanding:.2f}", "",
             ],
         )
