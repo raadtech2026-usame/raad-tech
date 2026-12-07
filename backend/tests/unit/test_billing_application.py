@@ -1451,6 +1451,138 @@ class PaymentIntegrityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self._review_events(uow)), 1)
 
 
+class BillingPaymentRegressionTests(unittest.IsolatedAsyncioTestCase):
+    """Regression coverage for payment invariants and event persistence paths."""
+
+    async def _make_invoice(self, uow) -> str:
+        return await PaymentApplicationTests._make_invoice(self, uow)
+
+    def _command(self, invoice_id: str, *, key: str, amount: float = 25.00, currency: str = "USD"):
+        return InitiatePaymentCommand(
+            invoice_id=invoice_id,
+            method="stripe",
+            amount=amount,
+            currency=currency,
+            idempotency_key=key,
+            actor=make_actor(),
+            payment_method_token="pm_card_visa",
+        )
+
+    def _event_count(self, uow, event_type: str) -> int:
+        return sum(event.event_type == event_type for event in uow.recorded_events)
+
+    async def _processing_payment(self):
+        provider = FakePaymentProvider(result_status="pending")
+        service, uow = make_service(provider=provider), make_uow()
+        invoice_id = await self._make_invoice(uow)
+        payment = await service.initiate_payment(
+            self._command(invoice_id, key="regression-processing"), uow=uow
+        )
+        return service, uow, invoice_id, payment
+
+    async def test_manual_payment_matches_invoice_amount_and_currency(self) -> None:
+        service, uow = make_service(), make_uow()
+        invoice_id = await self._make_invoice(uow)
+
+        payment = await service.record_manual_payment(
+            RecordManualSubscriptionPaymentCommand(invoice_id=invoice_id, actor=make_actor()),
+            uow=uow,
+        )
+
+        self.assertEqual(payment.amount, 25.0)
+        self.assertEqual(payment.currency, "USD")
+        self.assertEqual(uow.invoices.by_id[invoice_id].status, InvoiceStatus.PAID)
+
+    async def test_manual_payment_records_payment_and_invoice_events_once_without_renewal(self) -> None:
+        service, uow = make_service(), make_uow()
+        invoice_id = await self._make_invoice(uow)
+        subscription = next(iter(uow.subscriptions.by_id.values()))
+        period_before = subscription.current_period_end
+
+        await service.record_manual_payment(
+            RecordManualSubscriptionPaymentCommand(invoice_id=invoice_id, actor=make_actor()),
+            uow=uow,
+        )
+
+        self.assertEqual(self._event_count(uow, "PaymentInitiated"), 1)
+        self.assertEqual(self._event_count(uow, "PaymentConfirmed"), 1)
+        self.assertEqual(self._event_count(uow, "InvoicePaid"), 1)
+        self.assertEqual(self._event_count(uow, "SubscriptionRenewed"), 0)
+        self.assertEqual(subscription.current_period_end, period_before)
+
+    async def test_synchronous_success_records_paid_side_effect_events_once(self) -> None:
+        service, uow = make_service(provider=FakePaymentProvider(result_status="succeeded")), make_uow()
+        invoice_id = await self._make_invoice(uow)
+
+        await service.initiate_payment(self._command(invoice_id, key="regression-sync"), uow=uow)
+
+        self.assertEqual(self._event_count(uow, "PaymentConfirmed"), 1)
+        self.assertEqual(self._event_count(uow, "InvoicePaid"), 1)
+        self.assertEqual(self._event_count(uow, "SubscriptionRenewed"), 1)
+
+    async def test_webhook_success_records_paid_side_effect_events_once(self) -> None:
+        service, uow, invoice_id, payment = await self._processing_payment()
+
+        await service.handle_payment_callback(
+            PaymentCallbackCommand(
+                payment_id=payment.id, status="paid", provider_ref="pi_regression", actor=make_actor()
+            ),
+            uow=uow,
+        )
+
+        self.assertEqual(self._event_count(uow, "PaymentConfirmed"), 1)
+        self.assertEqual(self._event_count(uow, "InvoicePaid"), 1)
+        self.assertEqual(self._event_count(uow, "SubscriptionRenewed"), 1)
+
+    async def test_void_invoice_early_return_persists_review_event_once(self) -> None:
+        service, uow, invoice_id, payment = await self._processing_payment()
+        await service.void_invoice(
+            VoidInvoiceCommand(invoice_id=invoice_id, actor=make_actor()), uow=uow
+        )
+
+        callback = PaymentCallbackCommand(
+            payment_id=payment.id, status="paid", provider_ref="pi_void", actor=make_actor()
+        )
+        await service.handle_payment_callback(callback, uow=uow)
+        await service.handle_payment_callback(callback, uow=uow)
+
+        self.assertEqual(self._event_count(uow, "PaymentConfirmed"), 1)
+        self.assertEqual(self._event_count(uow, "PaymentRequiresReview"), 1)
+        self.assertEqual(self._event_count(uow, "InvoicePaid"), 0)
+        self.assertEqual(self._event_count(uow, "SubscriptionRenewed"), 0)
+
+    async def test_invoice_paid_during_processing_does_not_renew_subscription_twice(self) -> None:
+        service, uow, invoice_id, payment = await self._processing_payment()
+        await service.record_manual_payment(
+            RecordManualSubscriptionPaymentCommand(invoice_id=invoice_id, actor=make_actor()),
+            uow=uow,
+        )
+        subscription = next(iter(uow.subscriptions.by_id.values()))
+        period_after_manual = subscription.current_period_end
+
+        await service.handle_payment_callback(
+            PaymentCallbackCommand(
+                payment_id=payment.id, status="paid", provider_ref="pi_race", actor=make_actor()
+            ),
+            uow=uow,
+        )
+
+        self.assertEqual(self._event_count(uow, "PaymentRequiresReview"), 1)
+        self.assertEqual(self._event_count(uow, "SubscriptionRenewed"), 0)
+        self.assertEqual(subscription.current_period_end, period_after_manual)
+
+    async def test_failed_provider_result_records_no_paid_side_effect_events(self) -> None:
+        service, uow = make_service(provider=FakePaymentProvider(result_status="failed")), make_uow()
+        invoice_id = await self._make_invoice(uow)
+
+        payment = await service.initiate_payment(self._command(invoice_id, key="regression-failed"), uow=uow)
+
+        self.assertEqual(payment.status, "failed")
+        self.assertEqual(uow.invoices.by_id[invoice_id].status, InvoiceStatus.ISSUED)
+        self.assertEqual(self._event_count(uow, "InvoicePaid"), 0)
+        self.assertEqual(self._event_count(uow, "SubscriptionRenewed"), 0)
+
+
 class PaymentApplicationTests(unittest.IsolatedAsyncioTestCase):
     async def _make_invoice(self, uow) -> str:
         service = make_service()

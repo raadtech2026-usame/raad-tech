@@ -988,6 +988,11 @@ class BillingApplicationService:
             # Finance P0.1: recording a second payment against a paid invoice created a duplicate
             # PAID payment, and a void invoice was flipped back to paid.
             ensure_invoice_payable(invoice)
+            ensure_payment_matches_invoice(
+                invoice,
+                amount=invoice.amount.amount,
+                currency=invoice.amount.currency,
+            )
             payment = Payment.initiate(
                 id=PaymentId(self._id_generator.new_id()),
                 organization_id=invoice.organization_id,
@@ -1044,6 +1049,8 @@ class BillingApplicationService:
                     "reason": reason,
                 },
             )
+            # Record events for the "already settled" early exit path, matching the
+            # non-early-exit path below. The caller's uow.commit() will persist these.
             uow.record_events(payment.pull_domain_events())
             return
         invoice.mark_paid(clock=self._clock, actor_id=actor_id)

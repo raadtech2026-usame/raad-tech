@@ -1107,15 +1107,10 @@ class ListParentInvoicesTests(_Base):
         self.assertEqual(page.total, 1)
         self.assertEqual(page.data[0].parent_id, PARENT_A)
 
-    async def test_vehicle_filter_uses_the_familys_current_vehicle_not_the_frozen_invoice_line(
+    async def test_vehicle_filter_uses_the_frozen_invoice_line_after_family_changes_buses(
         self,
     ) -> None:
-        """The regression this fix closes: a family's invoice line freezes the vehicle at issue
-        time (ADR-0040 §3), but the Vehicle filter is discovery, not accounting — it must reflect
-        where the family rides *today*, even after `set_family_transportation` moves them to a
-        different bus post-issuance. Simulates that move by mutating the transport-context fake
-        after generation (mirroring `set_family_transportation`'s own real-world effect on what
-        `TransportOpsStudentContextAdapter.resolve_many` next returns)."""
+        """Historical invoice filtering follows the vehicle captured at issue, not current assignment."""
         await self._open_profile(PARENT_A, per_child="40.00")
         (generated,) = await self._generate(period="2026-09")
         self.assertEqual(generated.lines[0].vehicle_id, BUS_1)  # frozen at issue time
@@ -1124,26 +1119,56 @@ class ListParentInvoicesTests(_Base):
         self.transport.mapping[STUDENT_A1] = StudentTransportContext(vehicle_id=BUS_2)
         self.transport.mapping[STUDENT_A2] = StudentTransportContext(vehicle_id=BUS_2)
 
-        current_bus_page = await self.service.list_parent_invoices(
+        new_bus_page = await self.service.list_parent_invoices(
             page=1, page_size=25, period=None, status=None, parent_id=None, vehicle_id=BUS_2,
             school_erp_uow=self.school_erp_uow, transport_ops_uow=self.transport_ops_uow,
         )
-        self.assertEqual(current_bus_page.total, 1)
-        self.assertEqual(current_bus_page.data[0].parent_id, PARENT_A)
+        self.assertEqual(new_bus_page.total, 0)
 
-        stale_bus_page = await self.service.list_parent_invoices(
+        historical_bus_page = await self.service.list_parent_invoices(
             page=1, page_size=25, period=None, status=None, parent_id=None, vehicle_id=BUS_1,
             school_erp_uow=self.school_erp_uow, transport_ops_uow=self.transport_ops_uow,
         )
-        self.assertEqual(stale_bus_page.total, 0)
+        self.assertEqual(historical_bus_page.total, 1)
+        self.assertEqual(historical_bus_page.data[0].parent_id, PARENT_A)
 
-        # The historical record itself is never rewritten - only the filter's own resolution.
+        # The historical record itself remains unchanged.
         detail = await self.service.get_parent_invoice_detail(
             generated.id,
             school_erp_uow=self.school_erp_uow,
             transport_ops_uow=self.transport_ops_uow,
         )
         self.assertEqual(detail.lines[0].vehicle_id, BUS_1)
+
+    async def test_mixed_vehicle_invoice_is_excluded_from_each_bus_filter(self) -> None:
+        """Corrupt/legacy family invoices must not be attributed in full to multiple buses."""
+        await self._open_profile(PARENT_A, per_child="40.00")
+        self.transport.mapping[STUDENT_A2] = StudentTransportContext(vehicle_id=BUS_2)
+        await self._generate(period="2026-09")
+
+        for vehicle_id in (BUS_1, BUS_2):
+            with self.subTest(vehicle_id=vehicle_id):
+                page = await self.service.list_parent_invoices(
+                    page=1, page_size=25, period=None, status=None, parent_id=None,
+                    vehicle_id=vehicle_id,
+                    school_erp_uow=self.school_erp_uow,
+                    transport_ops_uow=self.transport_ops_uow,
+                )
+                self.assertEqual(page.total, 0)
+                self.assertEqual(page.data, [])
+
+    async def test_all_null_invoice_vehicle_ids_do_not_match_a_bus(self) -> None:
+        await self._open_profile(PARENT_A, per_child="40.00")
+        del self.transport.mapping[STUDENT_A1]
+        del self.transport.mapping[STUDENT_A2]
+        await self._generate(period="2026-09")
+
+        page = await self.service.list_parent_invoices(
+            page=1, page_size=25, period=None, status=None, parent_id=None, vehicle_id=BUS_1,
+            school_erp_uow=self.school_erp_uow, transport_ops_uow=self.transport_ops_uow,
+        )
+        self.assertEqual(page.total, 0)
+        self.assertEqual(page.data, [])
 
     async def test_all_vehicles_returns_every_family(self) -> None:
         """`vehicle_id=None` ("All Vehicles") — every family's invoice is visible, regardless of
@@ -1504,6 +1529,37 @@ class BulkRecordBusPaymentsTests(_Base):
             school_erp_uow=self.school_erp_uow, transport_ops_uow=self.transport_ops_uow,
         )
         self.assertEqual(bus2_after.data[0].status, "unpaid")
+
+    async def test_bulk_bus_payment_skips_a_mixed_vehicle_family_invoice(self) -> None:
+        await self._open_profile(PARENT_A, per_child={STUDENT_A1: "40.00", STUDENT_A2: "40.00"})
+        self.transport.mapping[STUDENT_A2] = StudentTransportContext(vehicle_id=BUS_2)
+        (invoice,) = await self._generate("2026-09")
+
+        paid_count, total_amount, currency, payments = await self.service.bulk_record_bus_payments(
+            BulkRecordBusPaymentsCommand(
+                vehicle_id=BUS_1,
+                method="mobile_money",
+                received_on=date(2026, 9, 12),
+                period="2026-09",
+                reference="EVC-BUS1-MIXED",
+                notes="Must not attribute a mixed family invoice to one bus",
+                idempotency_key="bulk-key-mixed",
+                actor=self.actor,
+            ),
+            school_erp_uow=self.school_erp_uow,
+            transport_ops_uow=self.transport_ops_uow,
+        )
+
+        self.assertEqual(paid_count, 0)
+        self.assertEqual(total_amount, Decimal("0.00"))
+        self.assertEqual(payments, [])
+        detail = await self.service.get_parent_invoice_detail(
+            invoice.id,
+            school_erp_uow=self.school_erp_uow,
+            transport_ops_uow=self.transport_ops_uow,
+        )
+        self.assertEqual(detail.status, "unpaid")
+        self.assertEqual(detail.balance_due, "80.00")
 
 
 if __name__ == "__main__":

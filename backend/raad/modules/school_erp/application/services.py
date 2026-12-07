@@ -1756,17 +1756,15 @@ class ParentFinanceApplicationService:
         """The Finance page's primary listing (ADR-0042) — real `ParentInvoice` rows, never a
         grouped scan over `StudentInvoice`.
 
-        **`vehicle_id` resolves the family's *current* vehicle, not the invoice's own frozen
-        one (2026-09-12 fix).** `ParentInvoiceLine.vehicle_id` is captured once, at issue time
-        (ADR-0040 §3, "a bill is a historical record") — filtering on it directly matched
-        nothing whenever a line predates its family's transportation being assigned (as every
-        line in this environment's own data does), and would keep matching a stale vehicle
-        forever after a family later changes buses. Filtering is discovery, not accounting: it
-        walks Parent -> this invoice's own linked children -> each child's current active
-        `StudentAssignment` (via the same `StudentTransportContextPort` invoice generation
-        itself uses) -> vehicle. This filter runs across all repository pages before pagination
-        (still no repository-level join, same reason as before) — never mutates `invoice.lines`, which
-        stay exactly the frozen historical record ADR-0040 §3 requires. `date_from`/`date_to`
+        **`vehicle_id` filters by each invoice line's frozen vehicle** (ADR-0040 §3, "a bill is
+        a historical record"). It never resolves a family's current `StudentAssignment`.
+        Parent invoices and payments are family-level; this filter discovers whole invoices and
+        never allocates amounts by bus. Families are constrained to one non-null vehicle by the
+        transport domain. If legacy or invalid invoice data contains multiple non-null vehicle
+        IDs, it is excluded from vehicle-specific results to avoid attributing the full family
+        invoice to more than one bus. Null line vehicle IDs may coexist with one known vehicle.
+        The filter runs across all repository pages before pagination (there is no repository-level
+        line join) and never mutates `invoice.lines`. `date_from`/`date_to`
         (ISO `YYYY-MM-DD`, inclusive) filter on `invoice_date` in Python for the unrelated
         reason the repository's own `filterable_fields` has no range operator, only `eq`
         (Finance UI cleanup, 2026-09-12) — this is the Parent Invoices page's own From/To
@@ -1796,7 +1794,6 @@ class ParentFinanceApplicationService:
         needs_application_filter = (
             start_date is not None or end_date is not None or vehicle_id is not None
         )
-        current_vehicle_by_parent: dict[str, str | None] = {}
         rows: list[ParentInvoice] = []
         total = 0
         first_result = (page - 1) * page_size
@@ -1845,24 +1842,15 @@ class ParentFinanceApplicationService:
                         if end_date is not None and invoice.invoice_date > end_date:
                             continue
                         if vehicle_id:
-                            parent_id_str = str(invoice.parent_id)
-                            if parent_id_str not in current_vehicle_by_parent:
-                                children = await self._resolve_active_children(
-                                    parent_id_str, transport_ops_uow=transport_ops_uow
-                                )
-                                contexts = await self._resolve_transport_contexts(
-                                    [child.student_id for child in children]
-                                )
-                                # A family's active children share one current vehicle.
-                                current_vehicle_by_parent[parent_id_str] = next(
-                                    (
-                                        context.vehicle_id
-                                        for context in contexts.values()
-                                        if context.vehicle_id
-                                    ),
-                                    None,
-                                )
-                            if current_vehicle_by_parent[parent_id_str] != vehicle_id:
+                            # VehicleId is a value object, so compare its string representation
+                            # with the query's plain-string ID. More than one distinct non-null
+                            # ID violates the family vehicle invariant; fail closed for bus reports.
+                            invoice_vehicle_ids = {
+                                str(line.vehicle_id)
+                                for line in invoice.lines
+                                if line.vehicle_id is not None
+                            }
+                            if len(invoice_vehicle_ids) > 1 or vehicle_id not in invoice_vehicle_ids:
                                 continue
 
                         if first_result <= matching_index < first_result + page_size:
