@@ -1315,7 +1315,9 @@ class ParentInvoice(_AggregateRoot):
         """Never negative — an overpayment shows as a zero balance, the identical reasoning
         `StudentInvoice.balance_due` already documents for the same reason (a per-vehicle
         receivables total must be summable without one overpaid family masking another's real
-        debt)."""
+        debt). A cancelled invoice is owed by nobody."""
+        if self.status == ParentInvoiceStatus.CANCELLED:
+            return _ZERO
         balance = self.amount.amount - self.amount_paid
         return balance if balance > _ZERO else _ZERO
 

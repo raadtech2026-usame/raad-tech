@@ -582,8 +582,10 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
             None,
         )
 
-    async def billed_student_ids_for_period(self, *, period: BillingPeriod) -> set[str]:
-        return billed_student_ids(self.by_id.values(), period)
+    async def billed_student_ids_for_period(
+        self, *, period: BillingPeriod, include_cancelled: bool = False
+    ) -> set[str]:
+        return billed_student_ids(self.by_id.values(), period, include_cancelled)
 
     async def exists_for_parent_period(
         self, *, parent_id: ParentId, period: BillingPeriod
@@ -596,7 +598,11 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
         )
 
     async def find_existing_parent_ids_for_period(
-        self, *, parent_ids: Sequence[ParentId | str], period: BillingPeriod
+        self,
+        *,
+        parent_ids: Sequence[ParentId | str],
+        period: BillingPeriod,
+        include_cancelled: bool = False,
     ) -> set[str]:
         wanted = {str(pid) for pid in parent_ids}
         return {
@@ -604,7 +610,7 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
             for i in self.by_id.values()
             if str(i.parent_id) in wanted
             and str(i.period) == str(period)
-            and i.status is not ParentInvoiceStatus.CANCELLED
+            and (include_cancelled or i.status is not ParentInvoiceStatus.CANCELLED)
         }
 
     def add(self, invoice: ParentInvoice) -> None:

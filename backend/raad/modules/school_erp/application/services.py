@@ -1382,6 +1382,7 @@ class ParentFinanceApplicationService:
         *,
         school_erp_uow: SchoolErpUnitOfWork,
         transport_ops_uow: TransportOpsUnitOfWork,
+        respect_cancellations: bool = False,
     ) -> tuple[list[ParentInvoiceDetailDTO], list[GenerationSkipDTO]]:
         _enforce_own_organization(
             actor=command.actor, organization_id=command.organization_id
@@ -1394,6 +1395,7 @@ class ParentFinanceApplicationService:
                 period=period,
                 school_erp_uow=school_erp_uow,
                 transport_ops_uow=transport_ops_uow,
+                respect_cancellations=respect_cancellations,
             )
             issued: list[tuple[ParentInvoice, _PlannedFamily]] = []
             for family in families:
@@ -1491,6 +1493,7 @@ class ParentFinanceApplicationService:
         period: BillingPeriod,
         school_erp_uow: SchoolErpUnitOfWork,
         transport_ops_uow: TransportOpsUnitOfWork,
+        respect_cancellations: bool = False,
     ) -> tuple[list["_PlannedFamily"], list[GenerationSkipDTO]]:
         """Decides, without writing anything, which families are invoiced for `period` and at
         what amount (ADR-0048). The caller has already entered `school_erp_uow`.
@@ -1528,7 +1531,9 @@ class ParentFinanceApplicationService:
         children_by_parent: dict[str, list[StudentForParentDTO]] = {}
         existing_parent_ids = (
             await school_erp_uow.parent_invoices.find_existing_parent_ids_for_period(
-                parent_ids=[profile.parent_id for profile in profiles], period=period
+                parent_ids=[profile.parent_id for profile in profiles],
+                period=period,
+                include_cancelled=respect_cancellations,
             )
         )
         for profile in profiles:
@@ -1560,7 +1565,7 @@ class ParentFinanceApplicationService:
         }
         student_ids = sorted(claims)
         already_billed = await school_erp_uow.parent_invoices.billed_student_ids_for_period(
-            period=period
+            period=period, include_cancelled=respect_cancellations
         )
         fees = await school_erp_uow.student_billing_profiles.list_by_students(student_ids)
         contexts = await self._resolve_transport_contexts(student_ids)
@@ -2546,6 +2551,8 @@ class ParentFinanceApplicationService:
                 GenerateParentInvoicesCommand(
                     organization_id=organization_id, period=period, actor=actor
                 ),
+                # ADR-0064: a cancellation is a decision; only a person may bill it again.
+                respect_cancellations=True,
                 school_erp_uow=school_erp_uow,
                 transport_ops_uow=transport_ops_uow,
             )

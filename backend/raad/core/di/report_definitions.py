@@ -220,6 +220,14 @@ def _window(request: ReportRequest) -> tuple[date, date]:
     return start, end
 
 
+def _without_cancelled(rows: list, request: ReportRequest | None) -> list:
+    """Cancelled invoices are owed by nobody, so they never reach a total (ADR-0064). They are
+    listed only when the reader asks for them by status."""
+    if request is not None and request.status == "cancelled":
+        return list(rows)
+    return [row for row in rows if row.status != "cancelled"]
+
+
 def register_report_definitions(catalog: ReportCatalog, container: Container) -> None:
     """Registers every report both catalogues offer. Called once from `build_container`."""
 
@@ -423,12 +431,12 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
                 row.balance_due,
                 row.status.replace("_", " ").title(),
             ]
-            for row in roster_page.data
+            for row in _without_cancelled(roster_page.data, request)
         ]
         metadata = {
             "Vehicle": vehicle_label,
             "Period": _period_label(request),
-            "Families billed": str(len(roster_page.data)),
+            "Families billed": str(len(rows)),
         }
         if summary is not None:
             # `VehicleFinanceDTO` amounts are already exact decimal strings; formatting them
@@ -1137,6 +1145,8 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             transport_ops_uow=transport_ops_uow,
         )
 
+        live = _without_cancelled(page.data, request)
+
         # Show each family's current bus even when the report is not narrowed to one bus.
         # The invoice DTO intentionally has no vehicle field (the invoice is historical); the
         # report's vehicle column is a current transportation lookup, just like the optional
@@ -1179,7 +1189,7 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
         )
         parent_service: ParentApplicationService = container.resolve(ParentApplicationService)
         parents = await parent_service.list_parents_by_ids(
-            sorted({row.parent_id for row in page.data}), uow=transport_uow
+            sorted({row.parent_id for row in live}), uow=transport_uow
         )
         parent_phones = {parent.id: parent.phone or "—" for parent in parents}
         rows = [
@@ -1195,13 +1205,13 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
                 row.balance_due,
                 row.status.replace("_", " ").title(),
             ]
-            for row in page.data
+            for row in live
         ]
-        billed = sum(Decimal(row.amount) for row in page.data)
-        paid = sum(Decimal(row.amount_paid) for row in page.data)
-        outstanding = sum(Decimal(row.balance_due) for row in page.data)
+        billed = sum(Decimal(row.amount) for row in live)
+        paid = sum(Decimal(row.amount_paid) for row in live)
+        outstanding = sum(Decimal(row.balance_due) for row in live)
         metadata = {
-            "Total Parents": str(len({row.parent_id for row in page.data})),
+            "Total Parents": str(len({row.parent_id for row in live})),
             "Total Invoiced": f"{billed:.2f}",
             "Collected": f"{paid:.2f}",
             "Receivables": f"{outstanding:.2f}",
@@ -1251,13 +1261,14 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             school_erp_uow=school_erp_uow,
             transport_ops_uow=transport_ops_uow,
         )
+        live = _without_cancelled(page.data, request)
         rows = [
             [row.parent_name, row.period, row.amount, row.amount_paid, row.status.replace("_", " ").title()]
-            for row in page.data
+            for row in live
         ]
-        billed = sum(Decimal(row.amount) for row in page.data)
-        paid = sum(Decimal(row.amount_paid) for row in page.data)
-        outstanding = sum(Decimal(row.balance_due) for row in page.data)
+        billed = sum(Decimal(row.amount) for row in live)
+        paid = sum(Decimal(row.amount_paid) for row in live)
+        outstanding = sum(Decimal(row.balance_due) for row in live)
         return ReportTable(
             title="Parent Payment Report",
             subtitle="How much Parent billing has actually been collected",
@@ -1293,7 +1304,7 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             transport_ops_uow=transport_ops_uow,
         )
         by_parent: dict[str, dict] = {}
-        for row in page.data:
+        for row in _without_cancelled(page.data, None):
             bucket = by_parent.setdefault(
                 row.parent_id,
                 {

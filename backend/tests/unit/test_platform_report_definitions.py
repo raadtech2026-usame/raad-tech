@@ -41,6 +41,9 @@ from raad.modules.transport_ops.application.ports import TransportOpsUnitOfWork
 from raad.modules.transport_ops.domain.value_objects import DriverStatus
 
 
+from raad.core.di.report_definitions import _without_cancelled
+
+
 class _Amount:
     """Stand-in for `billing.domain.value_objects.Money` — only `.amount`/`.currency` are read
     by any report builder, so a full `Decimal`-backed value object is not needed here."""
@@ -211,6 +214,17 @@ def _catalog() -> ReportCatalog:
 
 
 _WINDOW = {"start": date(2026, 1, 1), "end": date(2026, 12, 31)}
+
+
+class CancelledInvoiceRowTests(unittest.TestCase):
+    """ADR-0064: cancelled invoices never reach a report total."""
+
+    def test_cancelled_rows_are_dropped_unless_asked_for(self) -> None:
+        live, cancelled = SimpleNamespace(status="unpaid"), SimpleNamespace(status="cancelled")
+        rows = [live, cancelled]
+        self.assertEqual(_without_cancelled(rows, None), [live])
+        self.assertEqual(_without_cancelled(rows, SimpleNamespace(status=None)), [live])
+        self.assertEqual(_without_cancelled(rows, SimpleNamespace(status="cancelled")), rows)
 
 
 class NewReportsRegisterTests(unittest.TestCase):

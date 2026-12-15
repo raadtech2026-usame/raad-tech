@@ -451,9 +451,12 @@ class ParentInvoiceRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def billed_student_ids_for_period(self, *, period: BillingPeriod) -> set[str]:
+    async def billed_student_ids_for_period(
+        self, *, period: BillingPeriod, include_cancelled: bool = False
+    ) -> set[str]:
         """Students already on a live (non-cancelled) invoice for `period`, under any parent.
-        The monthly run skips them, so a child linked to two paying guardians is billed once."""
+        The monthly run skips them, so a child linked to two paying guardians is billed once.
+        `include_cancelled` also counts cancelled invoices (the unattended run, ADR-0064)."""
         raise NotImplementedError
 
     @abstractmethod
@@ -474,7 +477,11 @@ class ParentInvoiceRepository(ABC):
 
     @abstractmethod
     async def find_existing_parent_ids_for_period(
-        self, *, parent_ids: Sequence[ParentId | str], period: BillingPeriod
+        self,
+        *,
+        parent_ids: Sequence[ParentId | str],
+        period: BillingPeriod,
+        include_cancelled: bool = False,
     ) -> set[str]:
         """Remediates PERF-05: batch query returning the subset of parent_ids that already have an active invoice for period."""
         raise NotImplementedError

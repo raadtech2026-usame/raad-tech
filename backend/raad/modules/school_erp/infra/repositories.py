@@ -1109,17 +1109,20 @@ class SqlAlchemyParentInvoiceRepository(
         row = (await self._session.execute(statement)).scalar_one_or_none()
         return self._track(row)
 
-    async def billed_student_ids_for_period(self, *, period: BillingPeriod) -> set[str]:
+    async def billed_student_ids_for_period(
+        self, *, period: BillingPeriod, include_cancelled: bool = False
+    ) -> set[str]:
         statement = self._apply_scope(
             select(ParentInvoiceLineModel.student_id)
             .join(self.model, self.model.id == ParentInvoiceLineModel.parent_invoice_id)
             .where(
                 self.model.period == str(period),
-                self.model.status != "cancelled",
                 self.model.deleted_at.is_(None),
             )
             .distinct()
         )
+        if not include_cancelled:
+            statement = statement.where(self.model.status != "cancelled")
         rows = (await self._session.execute(statement)).scalars().all()
         return {_char(student_id) for student_id in rows}
 
@@ -1140,7 +1143,11 @@ class SqlAlchemyParentInvoiceRepository(
         return (result.scalar() or 0) > 0
 
     async def find_existing_parent_ids_for_period(
-        self, *, parent_ids: Sequence[ParentId | str], period: BillingPeriod
+        self,
+        *,
+        parent_ids: Sequence[ParentId | str],
+        period: BillingPeriod,
+        include_cancelled: bool = False,
     ) -> set[str]:
         if not parent_ids:
             return set()
@@ -1150,10 +1157,11 @@ class SqlAlchemyParentInvoiceRepository(
             .where(
                 self.model.parent_id.in_(str_ids),
                 self.model.period == str(period),
-                self.model.status != "cancelled",
                 self.model.deleted_at.is_(None),
             )
         )
+        if not include_cancelled:
+            statement = statement.where(self.model.status != "cancelled")
         rows = (await self._session.execute(statement)).scalars().all()
         return {_char(pid) for pid in rows if pid is not None}
 

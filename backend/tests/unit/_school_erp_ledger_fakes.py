@@ -117,12 +117,13 @@ class InMemoryStudentBillingProfileRepository(StudentBillingProfileRepository):
         self.by_id[str(profile.id)] = profile
 
 
-def billed_student_ids(invoices, period) -> set[str]:
+def billed_student_ids(invoices, period, include_cancelled: bool = False) -> set[str]:
     """Mirrors `billed_student_ids_for_period`: students on a live invoice for the period."""
     return {
         str(line.student_id)
         for invoice in invoices
-        if str(invoice.period) == str(period) and invoice.status is not ParentInvoiceStatus.CANCELLED
+        if str(invoice.period) == str(period)
+        and (include_cancelled or invoice.status is not ParentInvoiceStatus.CANCELLED)
         for line in invoice.lines
     }
 

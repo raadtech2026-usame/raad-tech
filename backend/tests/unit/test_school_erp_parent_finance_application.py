@@ -176,8 +176,10 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
             None,
         )
 
-    async def billed_student_ids_for_period(self, *, period: BillingPeriod) -> set[str]:
-        return billed_student_ids(self.by_id.values(), period)
+    async def billed_student_ids_for_period(
+        self, *, period: BillingPeriod, include_cancelled: bool = False
+    ) -> set[str]:
+        return billed_student_ids(self.by_id.values(), period, include_cancelled)
 
     async def exists_for_parent_period(
         self, *, parent_id: ParentId, period: BillingPeriod
@@ -190,7 +192,11 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
         )
 
     async def find_existing_parent_ids_for_period(
-        self, *, parent_ids: Sequence[ParentId | str], period: BillingPeriod
+        self,
+        *,
+        parent_ids: Sequence[ParentId | str],
+        period: BillingPeriod,
+        include_cancelled: bool = False,
     ) -> set[str]:
         wanted = {str(pid) for pid in parent_ids}
         return {
@@ -198,7 +204,7 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
             for i in self.by_id.values()
             if str(i.parent_id) in wanted
             and str(i.period) == str(period)
-            and i.status is not ParentInvoiceStatus.CANCELLED
+            and (include_cancelled or i.status is not ParentInvoiceStatus.CANCELLED)
         }
 
     def add(self, invoice: ParentInvoice) -> None:
@@ -912,6 +918,39 @@ class ParentPaymentTests(_Base):
         self.assertEqual(len(payments), 1)
         self.assertEqual({a.full_name for a in payments[0].allocations}, {"Mohamed", "Aisha"})
         self.assertEqual(payments[0].period, "2026-09")
+
+
+class CancelledInvoiceStaysCancelledTests(_Base):
+    """ADR-0064: a cancelled invoice owes nothing, and only a person can bill the period again."""
+
+    async def asyncSetUp(self) -> None:
+        super().setUp()
+        await self._open_profile(PARENT_A, per_child="40.00")
+        (self.invoice,) = await self._generate()
+        self.cancelled = await self.service.cancel_parent_invoice(
+            CancelParentInvoiceCommand(
+                invoice_id=self.invoice.id, reason="Family left", actor=self.actor
+            ),
+            school_erp_uow=self.school_erp_uow,
+            transport_ops_uow=self.transport_ops_uow,
+        )
+
+    async def _scheduled_run(self, period: str = "2026-09") -> int:
+        return await self.service.generate_parent_invoices_for_all_organizations(
+            period=period,
+            actor=self.actor,
+            school_erp_uow=self.school_erp_uow,
+            transport_ops_uow=self.transport_ops_uow,
+        )
+
+    async def test_a_cancelled_invoice_has_no_balance(self) -> None:
+        self.assertEqual(self.cancelled.balance_due, "0.00")
+
+    async def test_the_scheduled_run_does_not_bring_it_back(self) -> None:
+        self.assertEqual(await self._scheduled_run(), 0)
+
+    async def test_the_next_month_is_billed_automatically(self) -> None:
+        self.assertEqual(await self._scheduled_run("2026-10"), 1)
 
 
 class CancelInvoiceTests(_Base):
