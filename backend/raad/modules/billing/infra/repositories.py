@@ -442,6 +442,9 @@ class SqlAlchemyInvoiceRepository(
                 InvoiceModel.subscription_id == str(subscription_id),
                 InvoiceModel.deleted_at.is_(None),
                 InvoiceModel.status.notin_(("paid", "void")),
+                # ADR-0063 §1: a 0.00 invoice is never a debt, including rows issued before it
+                # was settled at issue time.
+                InvoiceModel.amount > 0,
             )
             .limit(1)
         )

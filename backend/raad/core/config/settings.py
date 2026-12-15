@@ -243,6 +243,9 @@ class WorkerSettings(BaseModel):
     auto_generate_trips: bool = False
     trip_generation_horizon_days: int = 7
     trip_generation_interval_seconds: float = 3600.0
+    #: ADR-0063 §4 — trips still open this many hours after starting are ended by the worker.
+    #: 0 disables. No school run lasts this long.
+    trip_auto_end_after_hours: float = 12.0
     #: ADR-0053 §5 — in-app alerts to Org Admins about trips whose driver cannot drive. On by
     #: default: it only writes notifications.
     uncovered_trip_alerts: bool = True

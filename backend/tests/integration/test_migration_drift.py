@@ -141,7 +141,7 @@ class TestMigrationDrift(unittest.TestCase):
         script_dir = ScriptDirectory.from_config(cfg)
 
         heads = script_dir.get_heads()
-        self.assertEqual(heads, ["d5e6f7a8b9c0"], f"Expected single head 'd5e6f7a8b9c0', got {heads}")
+        self.assertEqual(heads, ["e6f7a8b9c0d1"], f"Expected single head 'e6f7a8b9c0d1', got {heads}")
 
         visited: set[str] = set()
         curr: str | None = heads[0]
@@ -176,7 +176,7 @@ class TestMigrationDrift(unittest.TestCase):
             # 11. Alembic version reaches head
             rows = asyncio.run(self._query(apg_url, "SELECT version_num FROM alembic_version"))
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["version_num"], "d5e6f7a8b9c0")
+            self.assertEqual(rows[0]["version_num"], "e6f7a8b9c0d1")
 
             # 7. import_batches table created
             ib_exists = asyncio.run(

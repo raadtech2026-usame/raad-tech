@@ -743,6 +743,7 @@ def trip_ended(
     route_id: str | None = None,
     ended_at: datetime,
     actor_id: str | None,
+    auto_closed: bool = False,
 ) -> DomainEvent:
     return _new_event(
         event_type="TripEnded",
@@ -756,6 +757,7 @@ def trip_ended(
             "route_id": route_id,
             "ended_at": ended_at.isoformat(),
             "actor_id": actor_id,
+            "auto_closed": auto_closed,
         },
     )
 

@@ -327,6 +327,7 @@ class FakeParent:
     id: str
     organization_id: str
     full_name: str
+    status: str = "active"
 
 
 @dataclass
@@ -717,6 +718,21 @@ class GenerateParentInvoicesTests(_Base):
         )
         invoices = await self._generate()
         self.assertEqual(invoices, [])
+
+    async def test_an_inactive_parent_is_not_billed(self) -> None:
+        await self._open_profile()
+        for parent in self.service._parent_service._parents.values():
+            parent.status = "inactive"
+        preview = await self.service.preview_parent_invoice_generation(
+            organization_id=ORG,
+            period="2026-09",
+            actor=self.actor,
+            school_erp_uow=self.school_erp_uow,
+            transport_ops_uow=self.transport_ops_uow,
+        )
+        self.assertEqual(preview.families, [])
+        self.assertTrue(preview.skipped)
+        self.assertEqual({item.reason for item in preview.skipped}, {"parent_inactive"})
 
     async def test_a_parent_with_no_active_children_is_skipped(self) -> None:
         self.children[PARENT_A] = [

@@ -79,6 +79,7 @@ class _Parent:
     organization_id: str
     full_name: str
     user_id: str
+    status: str = "active"
 
 
 @dataclass

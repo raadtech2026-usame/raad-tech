@@ -1551,6 +1551,9 @@ class ParentInvoice(_AggregateRoot):
                 "first"
             )
         self.status = ParentInvoiceStatus.CANCELLED
+        if reason and reason.strip():
+            # Kept on the invoice itself so the school can see why, not only in the audit log.
+            self.notes = f"Cancelled: {reason.strip()}"[:_MAX_DESCRIPTION]
         self.updated_at = clock.now()
         self._record(
             erp_events.parent_invoice_cancelled(

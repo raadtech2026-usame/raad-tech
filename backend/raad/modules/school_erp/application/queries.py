@@ -761,7 +761,7 @@ class GenerationFamilyDTO:
 class GenerationSkipDTO:
     """Why a family or a student gets no line this period. `reason` is one of
     `already_invoiced`, `no_fee`, `free`, `billed_by_another_parent`, `currency_mismatch`,
-    `no_active_children`. Only `no_fee` and `currency_mismatch` need an admin."""
+    `no_active_children`, `parent_inactive`. Only `no_fee` and `currency_mismatch` need an admin."""
 
     parent_id: str
     parent_name: str

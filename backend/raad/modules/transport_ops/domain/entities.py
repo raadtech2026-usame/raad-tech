@@ -1635,7 +1635,9 @@ class Trip(_AggregateRoot):
             )
         )
 
-    def end(self, *, clock: Clock, actor_id: str | None = None) -> None:
+    def end(
+        self, *, clock: Clock, actor_id: str | None = None, auto_closed: bool = False
+    ) -> None:
         """`InProgress -> Completed` or `Interrupted -> Completed` ("force end", Phase-2 §6.2)
         — the diagram's only two edges into the terminal state. Any other current status is an
         illegal transition (`RuleViolationError`)."""
@@ -1657,6 +1659,7 @@ class Trip(_AggregateRoot):
                 route_id=str(self.route_id),
                 ended_at=self.ended_at,
                 actor_id=actor_id,
+                auto_closed=auto_closed,
             )
         )
 

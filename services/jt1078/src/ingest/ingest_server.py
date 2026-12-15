@@ -193,6 +193,12 @@ class IngestServer:
                     reassembled = reassembler.feed(frame)
                     if reassembled is not None:
                         await self._on_reassembled_frame(stream_id, reassembled)
+        except (ConnectionError, OSError) as exc:
+            # A reset from a device or an internet scanner is an ordinary disconnect.
+            log_with_fields(
+                logger, 20, "ingest_connection_lost",
+                peer_address=str(peer), reason=type(exc).__name__,
+            )
         finally:
             self._connections.discard(writer)
             if stream_id is not None:

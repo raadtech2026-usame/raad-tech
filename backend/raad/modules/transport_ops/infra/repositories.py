@@ -90,7 +90,7 @@ whitelists establish, never a wider column set than the list endpoint's own resp
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import and_, false, func, or_, select
@@ -829,6 +829,15 @@ class SqlAlchemyTripRepository(SqlAlchemyRepositoryBase[TripModel], TripReposito
     async def list_all(self) -> list[Trip]:
         rows = await self.list_scoped()
         return [model_to_trip(row) for row in rows]
+
+    async def list_open_started_before(self, cutoff: datetime) -> list[Trip]:
+        statement = select(TripModel).where(
+            TripModel.status.in_(("in_progress", "interrupted")),
+            TripModel.started_at < cutoff,
+            TripModel.deleted_at.is_(None),
+        )
+        rows = (await self._session.execute(self._apply_scope(statement))).scalars().all()
+        return [self._track(row) for row in rows]  # type: ignore[misc]
 
     async def list_between(
         self, start: date, end: date, *, vehicle_id: VehicleId | None = None

@@ -81,7 +81,12 @@ async def metrics(request: Request) -> PlainTextResponse:
     matches every other infrastructure probe on this router; a real deployment restricts
     reachability at the network/reverse-proxy layer (the same posture already relied on for
     `/health*` and, before TLS, for the whole platform generally), not via an application-level
-    credential a scraper would need provisioning for."""
+    credential a scraper would need provisioning for.
+
+    ADR-0063 §5: a request that arrived through the reverse proxy (it carries
+    `X-Forwarded-For`) is answered 404. Prometheus scrapes the container directly."""
+    if "x-forwarded-for" in request.headers:
+        return PlainTextResponse("Not Found", status_code=404)
     container = getattr(request.app.state, "container", None)
     registry = container.try_resolve(MetricsRegistry) if container is not None else None
     if registry is None:

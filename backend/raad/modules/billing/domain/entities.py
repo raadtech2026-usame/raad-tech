@@ -696,6 +696,10 @@ class Invoice(_AggregateRoot):
                 actor_id=actor_id,
             )
         )
+        # ADR-0063 §1: a free plan's invoice has nothing to collect. Left `ISSUED` it would read
+        # as unpaid at period end and lock the organization out over 0.00.
+        if amount.amount == 0:
+            invoice.mark_paid(clock=clock, actor_id=actor_id)
         return invoice
 
     def mark_paid(self, *, clock: Clock, actor_id: str | None = None) -> None:

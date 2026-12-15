@@ -120,6 +120,12 @@ class ViewerServer:
             except WebSocketHandshakeError:
                 await connection.reject()
                 return
+            except (ConnectionError, OSError, asyncio.IncompleteReadError) as exc:
+                log_with_fields(
+                    logger, 20, "viewer_connection_lost_before_handshake",
+                    reason=type(exc).__name__,
+                )
+                return
 
             token = (query.get("token") or [None])[0]
             authorized = await self._authorize(token)

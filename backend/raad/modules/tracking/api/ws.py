@@ -327,9 +327,12 @@ async def run_tracking_websocket(
         await websocket.close(code=WsCloseCode.UNAUTHENTICATED)
         return
 
-    principal = await authenticate_connection(
-        websocket, token_service=token_service, timeout_seconds=auth_frame_timeout_seconds
-    )
+    try:
+        principal = await authenticate_connection(
+            websocket, token_service=token_service, timeout_seconds=auth_frame_timeout_seconds
+        )
+    except WebSocketDisconnect:
+        return  # the client left before sending its auth frame
     if principal is None:
         await websocket.close(code=WsCloseCode.UNAUTHENTICATED)
         return
@@ -340,7 +343,9 @@ async def run_tracking_websocket(
     # vehicles is re-authorized on that axis regardless. See ADR-0039 §4's own disclosed
     # limitation: an already-open socket that never re-subscribes is not torn down at the
     # instant of suspension.
-    if not await is_organization_access_allowed(principal, container=container):
+    if not await is_organization_access_allowed(
+        principal, container=container, websocket_path="/ws/tracking"
+    ):
         await websocket.close(code=WsCloseCode.SUBSCRIPTION_INACTIVE)
         return
 

@@ -398,6 +398,10 @@ class TripRepository(ABC):
         """Persistence of changes is flushed by the Unit of Work, not the repository (§7.1)."""
         raise NotImplementedError
 
+    async def list_open_started_before(self, cutoff: datetime) -> list[Trip]:
+        """Trips still in progress or interrupted that started before `cutoff` (naive UTC)."""
+        raise NotImplementedError
+
     @abstractmethod
     async def list_all(self) -> list[Trip]:
         """Backs `ListTripsQuery` (Phase 12). Already implicitly scoped to the caller's

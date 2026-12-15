@@ -762,7 +762,8 @@ class _FakeContainer:
 
 
 class _FakeRequest:
-    def __init__(self, path: str, principal: Principal | None) -> None:
+    def __init__(self, path: str, principal: Principal | None, method: str = "GET") -> None:
+        self.method = method
         self.url = type("U", (), {"path": path})()
         self.state = type("S", (), {"principal": principal})()
 

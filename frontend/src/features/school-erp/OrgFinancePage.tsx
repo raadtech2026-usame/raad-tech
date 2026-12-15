@@ -1178,6 +1178,7 @@ const SKIP_REASON_LABEL: Record<GenerationSkipReason, string> = {
   billed_by_another_parent: "billed to another guardian",
   currency_mismatch: "fee is in a different currency from the family's billing",
   no_active_children: "no active children",
+  parent_inactive: "parent is inactive",
 };
 
 /** What `GET /parent-invoices/generation-preview` says the run will do — built by the same plan

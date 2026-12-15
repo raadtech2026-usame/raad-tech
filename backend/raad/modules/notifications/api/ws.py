@@ -148,9 +148,12 @@ async def run_notifications_websocket(
         await websocket.close(code=WsCloseCode.UNAUTHENTICATED)
         return
 
-    principal = await authenticate_connection(
-        websocket, token_service=token_service, timeout_seconds=auth_frame_timeout_seconds
-    )
+    try:
+        principal = await authenticate_connection(
+            websocket, token_service=token_service, timeout_seconds=auth_frame_timeout_seconds
+        )
+    except WebSocketDisconnect:
+        return  # the client left before sending its auth frame
     if principal is None:
         await websocket.close(code=WsCloseCode.UNAUTHENTICATED)
         return
@@ -158,7 +161,9 @@ async def run_notifications_websocket(
     # ADR-0039 §4 — same tenant-wide subscription gate the REST surface and the tracking socket
     # apply, via the one shared decision function. A suspended organization keeps receiving
     # nothing here, not "everything except REST".
-    if not await is_organization_access_allowed(principal, container=container):
+    if not await is_organization_access_allowed(
+        principal, container=container, websocket_path="/ws/notifications"
+    ):
         await websocket.close(code=WsCloseCode.SUBSCRIPTION_INACTIVE)
         return
 

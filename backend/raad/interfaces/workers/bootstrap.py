@@ -52,6 +52,7 @@ from raad.modules.school_erp.application.services import (
     SchoolErpApplicationService,
 )
 from raad.modules.transport_ops.application.ports import TransportOpsUnitOfWork
+from raad.modules.transport_ops.application.services import TripApplicationService
 from raad.modules.transport_ops.application.staff_services import (
     TransportStaffApplicationService,
 )
@@ -293,6 +294,23 @@ def _register_scheduled_jobs(
             _body,
         )
 
+    async def end_stale_trips() -> None:
+        """ADR-0063 §4."""
+
+        async def _body() -> None:
+            ended = await container.resolve(TripApplicationService).auto_end_stale_trips(
+                max_age_hours=settings.workers.trip_auto_end_after_hours,
+                uow=container.resolve(TransportOpsUnitOfWork),
+            )
+            if ended:
+                logger.info("stale_trips_ended", extra={"count": ended})
+
+        await _with_lock(
+            "end_stale_trips",
+            int(settings.workers.subscription_sweep_interval_seconds),
+            _body,
+        )
+
     async def notify_uncovered_trips() -> None:
         """ADR-0053 §5 — unless `RAAD_WORKERS__UNCOVERED_TRIP_ALERTS=false`."""
 
@@ -374,6 +392,14 @@ def _register_scheduled_jobs(
                 name="generate_daily_trips",
                 interval_seconds=settings.workers.trip_generation_interval_seconds,
                 handler=generate_daily_trips,
+            )
+        )
+    if settings.workers.trip_auto_end_after_hours > 0:
+        scheduler.register(
+            ScheduledJob(
+                name="end_stale_trips",
+                interval_seconds=settings.workers.subscription_sweep_interval_seconds,
+                handler=end_stale_trips,
             )
         )
     if settings.workers.uncovered_trip_alerts:

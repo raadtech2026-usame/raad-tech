@@ -30,9 +30,11 @@ state allowed in?" at a call site — ask this policy.
 
 from __future__ import annotations
 
+import re
 from enum import Enum
 
 from raad.core.policies.base import Policy, PolicyDecision
+from raad.core.tenancy.principal import Role
 
 #: Machine-readable denial code surfaced in the standard error envelope
 #: (`{error: {code, message, correlation_id}}`, `.claude/rules/api.md` #4). Clients — including
@@ -96,6 +98,42 @@ _GRANTING_STATES = frozenset(
 #: ever sold this school a plan" is a provisioning problem, "they stopped paying" is a billing
 #: one — so the wire contract distinguishes them rather than making the client guess.
 ORGANIZATION_SUBSCRIPTION_MISSING = "ORGANIZATION_SUBSCRIPTION_MISSING"
+
+
+_TENANT_ROLES = frozenset({Role.ORG_ADMIN, Role.DRIVER, Role.PARENT})
+_LIVE_WATCHERS = frozenset({Role.PARENT, Role.DRIVER})
+
+#: ADR-0063 §2 — what a lapsed subscription never closes (`.claude/rules/security.md` #6).
+#: Deliberately an explicit list of (method, path, roles): everything else stays gated, so the
+#: dashboard still closes. Each route keeps its own RBAC and CR-1 checks behind this gate.
+_SAFETY_ROUTES: tuple[tuple[str, re.Pattern[str], frozenset[Role]], ...] = tuple(
+    (method, re.compile(pattern), roles)
+    for method, pattern, roles in (
+        # Live position. CR-1 still limits a parent to their own child's active trip.
+        ("GET", r"/api/v1/tracking/vehicles/[^/]+/latest", _LIVE_WATCHERS),
+        ("WS", r"/ws/tracking", _LIVE_WATCHERS),
+        # Without a started trip there is no active trip to watch.
+        ("POST", r"/api/v1/trips/[^/]+/(start|end)", frozenset({Role.DRIVER})),
+        # Safety notifications, and registering the phone that receives them.
+        ("WS", r"/ws/notifications", _TENANT_ROLES),
+        ("GET", r"/api/v1/notifications(/[^/]+)?", _TENANT_ROLES),
+        ("POST", r"/api/v1/notifications/[^/]+/read", _TENANT_ROLES),
+        ("POST", r"/api/v1/notifications/tokens", _TENANT_ROLES),
+        ("DELETE", r"/api/v1/notifications/tokens/[^/]+", _TENANT_ROLES),
+        # SOS and collision alerts.
+        ("GET", r"/api/v1/safety-alerts(/[^/]+)?", frozenset({Role.ORG_ADMIN})),
+        ("POST", r"/api/v1/safety-alerts/[^/]+/acknowledge", frozenset({Role.ORG_ADMIN})),
+    )
+)
+
+
+def is_safety_capability(*, role: Role, method: str, path: str) -> bool:
+    """Whether this request is a safety capability that billing state must not revoke."""
+    path = path.rstrip("/")
+    return any(
+        method == allowed_method and role in roles and pattern.fullmatch(path)
+        for allowed_method, pattern, roles in _SAFETY_ROUTES
+    )
 
 
 class OrganizationAccessPolicy(Policy):

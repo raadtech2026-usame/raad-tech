@@ -370,6 +370,8 @@ class TripEndedNotifier(EventProcessor):
         self._fan_out = fan_out
 
     async def process(self, event: DomainEvent) -> None:
+        if event.payload.get("auto_closed"):
+            return  # ADR-0063 §4: housekeeping, not news.
         vehicle_id = event.payload["vehicle_id"]
         await self._fan_out.notify_vehicle_watchers(
             vehicle_id=vehicle_id,

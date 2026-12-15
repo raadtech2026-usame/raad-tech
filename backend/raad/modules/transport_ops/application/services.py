@@ -104,6 +104,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import re
+from datetime import timedelta
 
 from raad.core.errors.exceptions import (
     AuthorizationError,
@@ -1689,6 +1690,22 @@ class TripApplicationService:
             uow.record_events(trip.pull_domain_events())
             await uow.commit()
             return trip_to_dto(trip)
+
+    async def auto_end_stale_trips(
+        self, *, max_age_hours: float, uow: TransportOpsUnitOfWork
+    ) -> int:
+        """ADR-0063 §4 — ends trips the driver never ended. A trip left in progress keeps the
+        bus reading as "on a trip", which is what opens live tracking to parents. Flagged
+        `auto_closed`, so no family is told a trip just ended hours or days after it did."""
+        cutoff = (self._clock.now() - timedelta(hours=max_age_hours)).replace(tzinfo=None)
+        async with uow:
+            trips = await uow.trips.list_open_started_before(cutoff)
+            for trip in trips:
+                trip.end(clock=self._clock, auto_closed=True)
+                uow.record_events(trip.pull_domain_events())
+            if trips:
+                await uow.commit()
+            return len(trips)
 
     async def interrupt_trip(
         self, command: InterruptTripCommand, *, uow: TransportOpsUnitOfWork

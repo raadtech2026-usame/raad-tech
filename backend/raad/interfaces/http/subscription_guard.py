@@ -36,6 +36,7 @@ from raad.core.policies.organization_access import (
     ORGANIZATION_SUBSCRIPTION_MISSING,
     OrganizationAccessPolicy,
     OrganizationSubscriptionState,
+    is_safety_capability,
 )
 from raad.core.tenancy.principal import Principal, Role
 from raad.interfaces.http.deps import get_container
@@ -199,7 +200,7 @@ def _decide(
 
 
 async def is_organization_access_allowed(
-    principal: Principal, *, container: Container
+    principal: Principal, *, container: Container, websocket_path: str | None = None
 ) -> bool:
     """ADR-0039 §4 — the same decision `enforce_organization_subscription` makes, as a plain
     boolean for callers that cannot raise an HTTP error.
@@ -213,6 +214,10 @@ async def is_organization_access_allowed(
     if principal.role in _PLATFORM_ROLES:
         return True
     if principal.org_id is None:
+        return True
+    if websocket_path is not None and is_safety_capability(
+        role=principal.role, method="WS", path=websocket_path
+    ):
         return True
 
     enforceable, subscription = await _resolve_subscription_state(
@@ -258,6 +263,11 @@ async def enforce_organization_subscription(
         return
 
     if principal.role in _PLATFORM_ROLES:
+        return
+
+    if is_safety_capability(
+        role=principal.role, method=request.method, path=request.url.path
+    ):
         return
 
     if principal.org_id is None:

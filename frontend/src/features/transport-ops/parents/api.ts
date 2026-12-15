@@ -882,7 +882,8 @@ export type GenerationSkipReason =
   | "free"
   | "billed_by_another_parent"
   | "currency_mismatch"
-  | "no_active_children";
+  | "no_active_children"
+  | "parent_inactive";
 
 export const SKIP_REASONS_NEEDING_ADMIN: ReadonlySet<GenerationSkipReason> = new Set(["no_fee", "currency_mismatch"]);
 

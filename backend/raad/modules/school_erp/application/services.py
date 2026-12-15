@@ -1519,9 +1519,11 @@ class ParentFinanceApplicationService:
             ),
             key=lambda profile: str(profile.parent_id),
         )
-        parent_names = await self._resolve_parent_names(
-            [str(profile.parent_id) for profile in profiles], transport_ops_uow=transport_ops_uow
+        parents = await self._parent_service.list_parents_by_ids(
+            [str(profile.parent_id) for profile in profiles], uow=transport_ops_uow
         )
+        parent_names = {parent.id: parent.full_name for parent in parents}
+        inactive_ids = {parent.id for parent in parents if parent.status != "active"}
         skipped: list[GenerationSkipDTO] = []
         children_by_parent: dict[str, list[StudentForParentDTO]] = {}
         existing_parent_ids = (
@@ -1532,6 +1534,11 @@ class ParentFinanceApplicationService:
         for profile in profiles:
             parent_id = str(profile.parent_id)
             parent_name = parent_names.get(parent_id, parent_id)
+            if parent_id in inactive_ids:
+                # ADR-0063 §3: a deactivated parent is not billed, even where an older
+                # deactivation left the billing profile active.
+                skipped.append(GenerationSkipDTO(parent_id, parent_name, "parent_inactive"))
+                continue
             if parent_id in existing_parent_ids:
                 skipped.append(GenerationSkipDTO(parent_id, parent_name, "already_invoiced"))
                 continue

@@ -166,6 +166,14 @@ class InMemoryTripRepository(TripRepository):
     async def get(self, trip_id: TripId) -> Trip | None:
         return self.by_id.get(str(trip_id))
 
+    async def list_open_started_before(self, cutoff):
+        return [
+            t
+            for t in self.by_id.values()
+            if t.status in (TripStatus.IN_PROGRESS, TripStatus.INTERRUPTED)
+            and t.started_at.replace(tzinfo=None) < cutoff
+        ]
+
     async def list_between(self, start, end, *, vehicle_id=None):
         return sorted(
             (
@@ -767,6 +775,48 @@ class TripLifecycleOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(page.data), 1)
         self.assertIsInstance(page.data[0], TripSummaryDTO)
+
+
+class AutoEndStaleTripTests(unittest.IsolatedAsyncioTestCase):
+    """ADR-0063 - a trip the driver never ended is closed by the worker."""
+
+    @staticmethod
+    def _trip(trip_id: str, started_at: datetime) -> Trip:
+        return Trip(
+            id=TripId(trip_id),
+            organization_id=OrganizationId(VALID_ORG_ULID),
+            vehicle_id=VehicleId(VALID_VEHICLE_ULID),
+            driver_id=DriverId(VALID_DRIVER_ULID),
+            route_id=RouteId(VALID_ROUTE_ULID),
+            trip_type=TripType.MORNING,
+            status=TripStatus.IN_PROGRESS,
+            scheduled_date=started_at.date(),
+            started_at=started_at,
+            ended_at=None,
+            created_at=started_at,
+            updated_at=started_at,
+        )
+
+    async def test_only_old_open_trips_are_ended_and_flagged(self) -> None:
+        service, uow = make_service()  # clock: 2026-07-19 00:00 UTC
+        old = self._trip(
+            "01J8Z3K9G6X8YV5T4N2R7QW3T1", datetime(2026, 7, 10, tzinfo=timezone.utc)
+        )
+        recent = self._trip(
+            "01J8Z3K9G6X8YV5T4N2R7QW3T2", datetime(2026, 7, 18, 23, tzinfo=timezone.utc)
+        )
+        uow.trips.add(old)
+        uow.trips.add(recent)
+        recorded: list = []
+        original = uow.record_events
+        uow.record_events = lambda events: (recorded.extend(events), original(events))
+
+        ended = await service.auto_end_stale_trips(max_age_hours=12, uow=uow)
+
+        self.assertEqual(ended, 1)
+        self.assertEqual(old.status, TripStatus.COMPLETED)
+        self.assertEqual(recent.status, TripStatus.IN_PROGRESS)
+        self.assertTrue(recorded[0].payload["auto_closed"])
 
 
 class TripApplicationServicePaginationTests(unittest.IsolatedAsyncioTestCase):
