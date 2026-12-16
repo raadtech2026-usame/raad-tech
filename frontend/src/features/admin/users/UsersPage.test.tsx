@@ -120,7 +120,7 @@ describe("UsersPage", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Email")).toBeInTheDocument();
-    expect(within(dialog).getByText("amina@greenvalley.example")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("amina@greenvalley.example").length).toBeGreaterThan(0);
     expect(within(dialog).getByText(USER.id)).toBeInTheDocument();
   });
 
@@ -226,6 +226,7 @@ describe("UsersPage", () => {
     await userEvent.click(screen.getByText("Asad Cali"));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("button", { name: "Disable" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Reset password" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Username (login)")).toBeInTheDocument();
   });
 });

@@ -704,25 +704,15 @@ class StaffSelfReportedUnavailabilityNotifier(EventProcessor):
                 )
 
 
-_ALARM_TITLES = {
-    "sos": "SOS pressed on a bus",
-    "collision": "A bus reported a collision",
-    "rollover": "A bus reported a rollover",
-    "forward_collision": "Forward collision warning on a bus",
-    "pedestrian_collision": "Pedestrian collision warning on a bus",
-    "lane_departure": "Lane departure warning on a bus",
-    "headway": "Headway warning on a bus",
-}
-
 _ALARM_SOMALI_LABELS = {
-    "sos": "DEGDEG: Badhanka SOS ayaa la riixay",
-    "collision": "DIGNIIN: Shil / Isku-dhac baska",
-    "rollover": "DIGNIIN: Baska ayaa rogmaday",
-    "forward_collision": "DIGNIIN ADAS: Halis Isku-dhac Hore (FCW)",
-    "pedestrian_collision": "DIGNIIN ADAS: Halis Isku-dhac Qof Socda (PCW)",
-    "lane_departure": "Digniin ADAS: Ka bixid khadka (LDW)",
-    "headway": "Digniin ADAS: Masaafada gaadiidka oo dhow (HMW)",
-    "fatigue": "Digniin DSM: Daal ama lulmo darawal",
+    "sos": "Badhanka gargaarka degdegga ah (SOS) ayaa la riixay",
+    "collision": "Baska waxaa ku dhacay shil",
+    "rollover": "Baska wuu rogmaday",
+    "forward_collision": "Khatar: baska wuxuu ku dhow yahay inuu ku dhaco wax ka horreeya",
+    "pedestrian_collision": "Khatar: qof lugaynaya ayaa baska hortiisa ku dhow",
+    "lane_departure": "Baska wuu ka leexday laynkiisa waddada",
+    "headway": "Baska wuxuu aad ugu dhow yahay gaadiidka ka horreeya",
+    "fatigue": "Darawalka waxaa ka muuqda daal ama lulmo",
 }
 
 
@@ -783,19 +773,19 @@ class SafetyAlertRaisedNotifier(EventProcessor):
             except Exception:
                 pass
 
-        somali_alarm = _ALARM_SOMALI_LABELS.get(alarm_type)
-        bus_desc = (
+        alarm = _ALARM_SOMALI_LABELS.get(alarm_type, "Digniin badbaado oo ka timid baska")
+        # The bus's own name already says it is a bus, so it is never prefixed with "Baska".
+        bus = (
             f"{vehicle_label} ({plate_number})"
             if vehicle_label and plate_number
-            else (plate_number or vehicle_label or (f"Baska {vehicle_id[:8]}" if vehicle_id else "Baska"))
+            else (plate_number or vehicle_label)
         )
-
-        if somali_alarm and (vehicle_label or plate_number):
-            title = f"⚠️ {somali_alarm} - {bus_desc}"
-            body = f"Baska {bus_desc} ayaa laga soo sheegay {somali_alarm}. Taabo si aad u daawato kaamirada tooska ah."
-        else:
-            title = _ALARM_TITLES.get(alarm_type, "Safety alarm on a bus")
-            body = "Open the Safety page to see the bus, the time and the trip, and acknowledge it."
+        title = f"⚠️ {alarm}"
+        body = (
+            f"{bus}: {alarm}. Taabo si aad u daawato kaamirada tooska ah."
+            if bus
+            else f"{alarm}. Fur bogga Badbaadada si aad u aragto baska iyo waqtiga."
+        )
 
         notification_service = self._container.resolve(NotificationApplicationService)
         for user_id in await _active_org_admin_ids(self._container, event.org_id):

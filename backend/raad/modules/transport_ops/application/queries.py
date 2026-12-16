@@ -176,6 +176,7 @@ class ParentSummaryDTO:
     id: str
     full_name: str
     status: str
+    phone: str | None = None
 
 
 def parent_to_dto(parent: Parent) -> ParentDTO:
@@ -209,7 +210,10 @@ def parent_to_summary_dto(parent: Parent) -> ParentSummaryDTO:
     (`ListParentsQuery`'s read shape), mirroring `student_to_summary_dto`'s exact shape.
     """
     return ParentSummaryDTO(
-        id=str(parent.id), full_name=parent.full_name, status=parent.status.value
+        id=str(parent.id),
+        full_name=parent.full_name,
+        status=parent.status.value,
+        phone=str(parent.phone) if parent.phone is not None else None,
     )
 
 

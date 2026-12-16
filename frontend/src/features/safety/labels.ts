@@ -3,14 +3,18 @@ import type { AlertStatus, IncidentCategory, IncidentSeverity, IncidentStatus, N
 
 /** The alarm types the device gateway maps from the JT/T 808 alarm word (ADR-0055 §1). */
 const ALARM_LABELS: Record<string, string> = {
-  sos: "SOS / panic button",
-  overspeed: "Overspeed",
-  fatigue: "Driver fatigue",
-  power_cut: "Main power cut",
-  camera_fault: "Camera fault",
-  collision: "Collision",
-  rollover: "Rollover",
-  illegal_door_open: "Door opened while moving",
+  sos: "Badhanka gargaarka degdegga ah (SOS) ayaa la riixay",
+  collision: "Baska waxaa ku dhacay shil",
+  rollover: "Baska wuu rogmaday",
+  forward_collision: "Khatar: baska wuxuu ku dhow yahay inuu ku dhaco wax ka horreeya",
+  pedestrian_collision: "Khatar: qof lugaynaya ayaa baska hortiisa ku dhow",
+  lane_departure: "Baska wuu ka leexday laynkiisa waddada",
+  headway: "Baska wuxuu aad ugu dhow yahay gaadiidka ka horreeya",
+  fatigue: "Darawalka waxaa ka muuqda daal ama lulmo",
+  overspeed: "Baska wuxuu dhaafay xawaaraha la oggol yahay",
+  power_cut: "Korontada weyn ee qalabka waa go'day",
+  camera_fault: "Kaamirada waxaa ku yimid cillad",
+  illegal_door_open: "Albaabka ayaa furmay iyadoo baska uu socdo",
 };
 
 export function alarmLabel(type: string): string {

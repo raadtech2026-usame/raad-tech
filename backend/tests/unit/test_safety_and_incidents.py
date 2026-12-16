@@ -402,7 +402,7 @@ class NotifierTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(notes.commands, [])
         await notifier.process(_event("SafetyAlertRaised", {"alarm_type": "sos", "is_critical": True, "is_late": False, "vehicle_id": BUS}))
         [command] = notes.commands
-        self.assertEqual((command.recipient_user_id, command.title, command.data["kind"]), ("admin-1", "SOS pressed on a bus", "safety_alert"))
+        self.assertEqual((command.recipient_user_id, command.title, command.data["kind"]), ("admin-1", "⚠️ Badhanka gargaarka degdegga ah (SOS) ayaa la riixay", "safety_alert"))
 
     async def test_parent_notice_reaches_each_parent(self) -> None:
         notes = _Notes()

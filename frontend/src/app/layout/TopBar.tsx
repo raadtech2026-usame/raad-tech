@@ -1,6 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "../../shared/api/client";
+import { getOrganization } from "../../features/organizations/api";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Bell, CircleHelp, LogOut, Menu, Sun, Moon } from "lucide-react";
+import { Search, Bell, CircleHelp, KeyRound, LogOut, Menu, Sun, Moon } from "lucide-react";
 import { useAuthStore } from "../../shared/stores/authStore";
 import { useThemeStore } from "../../shared/theme/themeStore";
 import { getRoleDisplay } from "../../shared/auth/roleDisplay";
@@ -77,6 +80,19 @@ export function TopBar({
     };
   }, [menuOpen]);
 
+  const me = useQuery({
+    queryKey: ["auth", "me", principal?.userId],
+    queryFn: () => apiRequest<{ full_name: string; phone: string | null; email: string | null }>("/auth/me"),
+    enabled: Boolean(principal),
+    staleTime: 5 * 60_000,
+  });
+  const organization = useQuery({
+    queryKey: ["organization", "own", principal?.organizationId],
+    queryFn: () => getOrganization(principal!.organizationId!),
+    enabled: principal?.role === "org_admin" && Boolean(principal.organizationId),
+    staleTime: 5 * 60_000,
+  });
+
   const availableNav = useMemo(() => {
     if (!principal) return [];
     const baseNav =
@@ -106,6 +122,10 @@ export function TopBar({
   }
 
   const roleDisplay = getRoleDisplay(principal.role);
+  const accountName = me.data?.full_name ?? roleDisplay.label;
+  const accountDetail = [organization.data?.name, me.data?.phone ?? me.data?.email]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <header className={styles.topbar}>
@@ -183,14 +203,26 @@ export function TopBar({
             aria-label="Account menu"
           >
             <Avatar initials={roleDisplay.abbreviation} color={roleDisplay.color} size="md" />
-            <span className={styles.accountLabel}>{roleDisplay.label}</span>
+            <span className={styles.accountLabel}>{accountName}</span>
           </button>
           {menuOpen && (
             <div className={styles.dropdown} role="menu">
               <div className={styles.dropdownHeader}>
-                <div className={styles.dropdownName}>{roleDisplay.label}</div>
-                <div className={styles.dropdownRole}>{principal.userId}</div>
+                <div className={styles.dropdownName}>{accountName}</div>
+                <div className={styles.dropdownRole}>{accountDetail || roleDisplay.label}</div>
               </div>
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.dropdownItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/change-password");
+                }}
+              >
+                <KeyRound size={15} />
+                Change password
+              </button>
               <button
                 type="button"
                 role="menuitem"

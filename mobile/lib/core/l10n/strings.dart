@@ -227,42 +227,42 @@ class Strings {
         switch (alarmType) {
           case 'pedestrian_collision':
             return _(
-              'Digniin ADAS: Halis Isku-dhac Qof Socda (PCW)',
+              'Khatar: qof lugaynaya ayaa baska hortiisa ku dhow',
               'ADAS Alert: Pedestrian Collision Warning (PCW)',
             );
           case 'forward_collision':
             return _(
-              'Digniin ADAS: Halis Isku-dhac Hore (FCW)',
+              'Khatar: baska wuxuu ku dhow yahay inuu ku dhaco wax ka horreeya',
               'ADAS Alert: Forward Collision Warning (FCW)',
             );
           case 'lane_departure':
             return _(
-              'Digniin ADAS: Ka bixid khadka (LDW)',
+              'Baska wuu ka leexday laynkiisa waddada',
               'ADAS Alert: Lane Departure Warning (LDW)',
             );
           case 'headway':
             return _(
-              'Digniin ADAS: Masaafada gaadiidka oo aad u dhow (HMW)',
+              'Baska wuxuu aad ugu dhow yahay gaadiidka ka horreeya',
               'ADAS Alert: Headway Warning (HMW)',
             );
           case 'sos':
             return _(
-              'DEGDEG: Badhanka SOS ayaa la riixay!',
+              'Badhanka gargaarka degdegga ah (SOS) ayaa la riixay',
               'EMERGENCY: SOS Button Pressed!',
             );
           case 'collision':
             return _(
-              'DIGNIIN: Shil / Isku-dhac baska!',
+              'Baska waxaa ku dhacay shil',
               'WARNING: Bus Collision Reported!',
             );
           case 'rollover':
             return _(
-              'DIGNIIN: Baska ayaa rogmaday!',
+              'Baska wuu rogmaday',
               'WARNING: Bus Rollover Reported!',
             );
           case 'fatigue':
             return _(
-              'Digniin DSM: Daal ama lulmo darawal',
+              'Darawalka waxaa ka muuqda daal ama lulmo',
               'DSM Alert: Driver Fatigue / Drowsiness',
             );
           default:

@@ -25,7 +25,7 @@ from raad.core.errors.exceptions import (
 from raad.core.ids.generator import IdGenerator
 from raad.core.pagination import FilterCondition, OffsetPage, OffsetPageRequest, SortSpec
 from raad.core.tenancy.principal import Principal, Role
-from raad.core.time.clock import Clock
+from raad.core.time.clock import Clock, SystemClock
 from raad.modules.transport_ops.application.commands import (
     ActivateParentCommand,
     ChildEnrollmentSpec,
@@ -547,7 +547,8 @@ class DTOMappingTests(unittest.TestCase):
         self.assertEqual(dto.status, "active")
         self.assertFalse(hasattr(dto, "organization_id"))
         self.assertFalse(hasattr(dto, "user_id"))
-        self.assertFalse(hasattr(dto, "phone"))
+        # The list shows the parent's number (the Parents page "Phone" column).
+        self.assertTrue(hasattr(dto, "phone"))
 
     def test_dtos_are_frozen(self) -> None:
         dto = parent_to_dto(self.make_parent())
@@ -1102,6 +1103,75 @@ class ParentApplicationServiceStatusTransitionTests(unittest.IsolatedAsyncioTest
                 DisableParentCommand(parent_id="not-a-ulid", actor=make_actor()),
                 uow=uow,
             )
+
+
+class DisableParentCascadeTests(unittest.IsolatedAsyncioTestCase):
+    """ADR-0066: deactivating a parent takes their children off the bus and disables them."""
+
+    async def _family(self, service, uow, phone: str):
+        uow.routes.add(make_route())
+        parent, children, _ = await service.register_parent_with_children(
+            RegisterParentWithChildrenCommand(
+                organization_id=VALID_ORG_ULID,
+                full_name="Ahmed Mohamed",
+                email=None,
+                phone=phone,
+                actor=make_actor(),
+                children=[ChildEnrollmentSpec(full_name="Aisha Ahmed")],
+                route_id=VALID_ROUTE_ULID,
+                pickup_stop_id=VALID_PICKUP_STOP_ULID,
+                dropoff_stop_id=VALID_DROPOFF_STOP_ULID,
+                vehicle_id=VALID_VEHICLE_ULID,
+            ),
+            uow=uow,
+        )
+        return parent.id, children[0].id
+
+    async def _state(self, uow, child_id: str):
+        student = await uow.students.get(StudentId(child_id))
+        assignment = await uow.student_assignments.active_assignment_for_student(
+            StudentId(child_id)
+        )
+        return student.status.value, assignment is not None
+
+    async def test_an_only_parents_child_leaves_the_bus_and_is_disabled(self) -> None:
+        service, uow, _ = make_service()
+        parent_id, child_id = await self._family(service, uow, "+252611111111")
+        await service.disable_parent(
+            DisableParentCommand(parent_id=parent_id, actor=make_actor()), uow=uow
+        )
+        self.assertEqual(await self._state(uow, child_id), ("disabled", False))
+
+    async def test_a_child_with_another_active_parent_keeps_their_seat(self) -> None:
+        service, uow, _ = make_service()
+        parent_id, child_id = await self._family(service, uow, "+252611111111")
+        other, _temp = await service.register_parent(
+            RegisterParentCommand(
+                organization_id=VALID_ORG_ULID,
+                full_name="Hodan Ali",
+                email=None,
+                phone="+252622222222",
+                actor=make_actor(),
+            ),
+            uow=uow,
+        )
+        existing = uow.student_parents.links[0]
+        uow.student_parents.add(
+            StudentParent.link(
+                student_id=existing.student_id,
+                parent_id=ParentId(other.id),
+                student_organization_id=OrganizationId(VALID_ORG_ULID),
+                parent_organization_id=OrganizationId(VALID_ORG_ULID),
+                relationship=existing.relationship,
+                is_primary=False,
+                clock=SystemClock(),
+                actor_id="admin-1",
+            )
+        )
+        await service.disable_parent(
+            DisableParentCommand(parent_id=parent_id, actor=make_actor()), uow=uow
+        )
+        self.assertEqual(await self._state(uow, child_id), ("active", True))
 
 
 class ParentApplicationServiceVideoAccessTests(unittest.IsolatedAsyncioTestCase):

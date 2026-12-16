@@ -494,7 +494,7 @@ def _parent_summary_dto_to_response(
     parent: ParentSummaryDTO,
 ) -> ParentSummaryResponse:
     return ParentSummaryResponse(
-        id=parent.id, full_name=parent.full_name, status=parent.status
+        id=parent.id, full_name=parent.full_name, status=parent.status, phone=parent.phone
     )
 
 

@@ -41,6 +41,7 @@ export interface ParentSummary {
   id: string;
   fullName: string;
   status: ParentStatus;
+  phone?: string | null;
 }
 
 /** Wire shape of `ParentResponse` — snake_case, exactly as the backend serializes it. */
@@ -62,6 +63,7 @@ interface ParentWire {
 
 /** Wire shape of `ParentSummaryResponse`. */
 interface ParentSummaryWire {
+  phone?: string | null;
   id: string;
   full_name: string;
   status: string;
@@ -86,7 +88,7 @@ function toParent(wire: ParentWire): Parent {
 }
 
 function toParentSummary(wire: ParentSummaryWire): ParentSummary {
-  return { id: wire.id, fullName: wire.full_name, status: wire.status as ParentStatus };
+  return { id: wire.id, fullName: wire.full_name, status: wire.status as ParentStatus, phone: wire.phone ?? null };
 }
 
 /** `GET /parents` (API Contracts §4.3's `/parents` row; `transport_ops.api.routers.list_parents`)

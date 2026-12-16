@@ -155,7 +155,7 @@ describe("SafetyPage", () => {
     renderPage();
     const alerts = await screen.findByRole("region", { name: "Safety alerts" });
     expect(await within(alerts).findByText(/KB-12/)).toBeInTheDocument();
-    expect(within(alerts).getByText("SOS / panic button")).toBeInTheDocument();
+    expect(within(alerts).getByText("Badhanka gargaarka degdegga ah (SOS) ayaa la riixay")).toBeInTheDocument();
     expect(within(alerts).getByRole("link", { name: "Open the recording at that time" })).toHaveAttribute(
       "href",
       recordingLink(DEVICE, ALERT_WIRE.raised_at),
@@ -207,7 +207,7 @@ describe("SafetyPage", () => {
     vi.mocked(apiRequest).mockImplementation(async (path: string) => route(path, HIDDEN_INCIDENT) as never);
     renderPage();
     const alerts = await screen.findByRole("region", { name: "Safety alerts" });
-    await within(alerts).findByText("SOS / panic button");
+    await within(alerts).findByText("Badhanka gargaarka degdegga ah (SOS) ayaa la riixay");
     expect(within(alerts).queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
     expect(within(alerts).queryByRole("link")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Incident log" }));

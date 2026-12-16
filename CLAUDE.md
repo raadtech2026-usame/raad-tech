@@ -1876,6 +1876,9 @@ Admin. What a future change must not undo:
   must call it too. Old debt is still collectable with a payment dated in an open month.
 - **Salaries stay ordinary expenses** with reference `SALARY-{staffId}-{period}`; "Pay salaries"
   is that write repeated. No payroll module.
+- **Deactivating a parent also disables their children and ends their bus assignments**
+  (ADR-0066), unless a child has another active parent; reactivating does not undo it. An Org
+  Admin may reset passwords inside their own organization.
 - **Deactivating a parent stops new invoices and cancels nothing.** Existing debt stays until a
   person cancels it. A cancelled invoice is never re-issued by the scheduled run (ADR-0064).
 - **"Not cancelled" and "still owed" are stated once** (`_not_cancelled`, `_outstanding`).

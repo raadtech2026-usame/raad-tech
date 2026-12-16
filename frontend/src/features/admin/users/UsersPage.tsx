@@ -283,7 +283,8 @@ export function UsersPage() {
   const canResetPassword =
     principal?.role === "founder" ||
     principal?.role === "regional_manager" ||
-    principal?.role === "support_staff";
+    principal?.role === "support_staff" ||
+    principal?.role === "org_admin";
 
   return (
     <div className={styles.page}>
@@ -391,6 +392,7 @@ export function UsersPage() {
                       },
                     ]
                   : []),
+                { key: "Username (login)", value: selectedUser.phone ?? selectedUser.email ?? "—" },
                 { key: "Email", value: selectedUser.email ?? "—" },
                 { key: "Phone", value: selectedUser.phone ?? "—" },
                 {

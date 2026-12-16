@@ -699,6 +699,11 @@ export function ParentsPage() {
         cell: ({ row }) => <span>{row.original.fullName}</span>,
       },
       {
+        id: "phone",
+        header: "Phone",
+        cell: ({ row }) => row.original.phone ?? "—",
+      },
+      {
         id: "status",
         header: "Status",
         meta: { sortField: "status" } satisfies DataTableColumnMeta,

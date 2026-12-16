@@ -66,10 +66,11 @@ describe("getNavForRole — platform nav", () => {
 });
 
 describe("getNavForRole — organization nav", () => {
-  it("gives org_admin the full organization nav, including Live Video", () => {
+  it("gives org_admin the full organization nav, with live video inside Live Tracking only", () => {
     const nav = getNavForRole(organizationNav, "org_admin");
     expect(linkPaths(nav)).toEqual(linkPaths(organizationNav));
-    expect(linkPaths(nav)).toContain("/org/video");
+    expect(linkPaths(nav)).not.toContain("/org/video");
+    expect(linkPaths(nav)).toContain("/org/tracking");
   });
 
   it("keeps every section header present for org_admin (nothing restricted)", () => {

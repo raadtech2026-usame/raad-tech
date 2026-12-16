@@ -243,6 +243,8 @@ from raad.modules.transport_ops.domain.entities import (
     Trip,
 )
 from raad.modules.transport_ops.domain.value_objects import (
+    StudentStatus,
+    ParentStatus,
     DriverId,
     Gender,
     OrganizationId,
@@ -792,12 +794,26 @@ class ParentApplicationService:
                 student = await uow.students.get(link.student_id)
                 if student is None:
                     continue
+                # ADR-0066: a child who still has another active parent keeps their seat.
+                guardians = await uow.parents.list_by_ids(
+                    [
+                        str(other.parent_id)
+                        for other in await uow.student_parents.list_by_student(student.id)
+                        if other.parent_id != parent.id
+                    ]
+                )
+                if any(other.status == ParentStatus.ACTIVE for other in guardians):
+                    continue
                 assignment = await uow.student_assignments.active_assignment_for_student(
                     student.id
                 )
                 if assignment is not None:
                     assignment.remove(clock=self._clock, actor_id=command.actor.user_id)
                     events += assignment.pull_domain_events()
+                # A graduated or transferred child keeps that record.
+                if student.status == StudentStatus.ACTIVE:
+                    student.disable(clock=self._clock, actor_id=command.actor.user_id)
+                    events += student.pull_domain_events()
 
             uow.record_events(events)
             await uow.commit()

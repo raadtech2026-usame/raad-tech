@@ -83,7 +83,7 @@ describe("parents api", () => {
       "/parents?page=1&page_size=25&sort=full_name&filter%5Bstatus%5D=active&q=fatima",
     );
     expect(result).toEqual({
-      data: [{ id: "01ARZ3NDEKTSV4RRFFQ69G5FCX", fullName: "Fatima Ali", status: "active" }],
+      data: [{ id: "01ARZ3NDEKTSV4RRFFQ69G5FCX", fullName: "Fatima Ali", status: "active", phone: null }],
       page: { total: 1, page: 1, pageSize: 25 },
     });
   });
@@ -267,7 +267,7 @@ describe("parents api", () => {
     expect(apiRequest).toHaveBeenCalledWith(
       "/parents?page=1&page_size=1&sort=full_name&filter%5Bphone%5D=%2B252612345678",
     );
-    expect(result).toEqual({ id: "01ARZ3NDEKTSV4RRFFQ69G5FCX", fullName: "Fatima Ali", status: "active" });
+    expect(result).toEqual({ id: "01ARZ3NDEKTSV4RRFFQ69G5FCX", fullName: "Fatima Ali", status: "active", phone: null });
   });
 
   it("findParentByExactPhone returns null when nothing matches", async () => {
