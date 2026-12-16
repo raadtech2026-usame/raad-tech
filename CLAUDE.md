@@ -1869,6 +1869,17 @@ Admin. What a future change must not undo:
   and use `context.muted`/`context.colors` in screens, not fixed colours.
 - **A figure that cannot be read is a dash, never zero.**
 
+## Closed Months, Salary Run, Inactive Parents (ADR-0063/0064/0065)
+
+- **A closed month's money does not change.** Every write that dates money (income, expense,
+  parent payment, void, parent invoice generate/cancel) calls `_ensure_open`. A new money write
+  must call it too. Old debt is still collectable with a payment dated in an open month.
+- **Salaries stay ordinary expenses** with reference `SALARY-{staffId}-{period}`; "Pay salaries"
+  is that write repeated. No payroll module.
+- **Deactivating a parent stops new invoices and cancels nothing.** Existing debt stays until a
+  person cancels it. A cancelled invoice is never re-issued by the scheduled run (ADR-0064).
+- **"Not cancelled" and "still owed" are stated once** (`_not_cancelled`, `_outstanding`).
+
 ## Per-Student Transport Pricing (ADR-0048, 2026-09-28)
 
 Amends ADR-0042 §1 at the user's direction ("the fee must be assigned individually to each
