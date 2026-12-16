@@ -44,6 +44,7 @@ from raad.core.pagination import (
 from raad.core.tenancy.principal import Principal, Role
 from raad.core.time.clock import Clock
 from raad.modules.school_erp.application.commands import (
+    VoidExpenseCommand,
     ArchiveFeePlanCommand,
     CreateFeePlanCommand,
     CreateFinancialCategoryCommand,
@@ -672,6 +673,21 @@ class InMemoryParentInvoiceRepository(ParentInvoiceRepository):
         }
 
 
+class InMemoryClosedPeriodRepository:
+    def __init__(self) -> None:
+        self.items: list = []
+
+    def add(self, closed_period) -> None:
+        self.items.append(closed_period)
+
+    async def list_closed(self, organization_id):
+        return [
+            item
+            for item in self.items
+            if item.reopened_at is None and str(item.organization_id) == str(organization_id)
+        ]
+
+
 class FakeSchoolErpUnitOfWork(SchoolErpUnitOfWork):
     def __init__(self) -> None:
         self.financial_categories = InMemoryFinancialCategoryRepository()
@@ -683,6 +699,7 @@ class FakeSchoolErpUnitOfWork(SchoolErpUnitOfWork):
         self.parent_billing_profiles = InMemoryParentBillingProfileRepository()
         self.student_billing_profiles = InMemoryStudentBillingProfileRepository()
         self.parent_invoices = InMemoryParentInvoiceRepository()
+        self.closed_periods = InMemoryClosedPeriodRepository()
         self.parent_payments = InMemoryParentPaymentRepository()
         self.recorded_events: list = []
         self.commit_count = 0
@@ -856,6 +873,64 @@ class _Base(unittest.IsolatedAsyncioTestCase):
 
 
 # --- The billing run -------------------------------------------------------------------------
+
+
+class ClosedPeriodTests(_Base):
+    """ADR-0065: a closed month's money cannot change. The clock is 2026-09-05."""
+
+    async def _close(self, period: str = "2026-08"):
+        return await self.service.close_period(
+            organization_id=ORG, period=period, actor=self.actor, uow=self.uow
+        )
+
+    async def _expense(self, on: date):
+        return await self.service.record_expense(
+            RecordExpenseCommand(
+                organization_id=ORG, category_id=None, amount="10.00", currency="USD",
+                occurred_on=on, description=None, reference=None, vehicle_id=None,
+                actor=self.actor,
+            ),
+            uow=self.uow,
+        )
+
+    async def test_only_an_ended_month_can_be_closed(self) -> None:
+        with self.assertRaises(DomainError):
+            await self._close("2026-09")
+
+    async def test_closing_twice_keeps_one_closure(self) -> None:
+        await self._close()
+        await self._close()
+        self.assertEqual(len(self.uow.closed_periods.items), 1)
+
+    async def test_expense_dated_in_a_closed_month_is_refused(self) -> None:
+        await self._close()
+        with self.assertRaises(ConflictError):
+            await self._expense(date(2026, 8, 31))
+        await self._expense(date(2026, 9, 1))
+
+    async def test_expense_in_a_closed_month_cannot_be_voided(self) -> None:
+        expense = await self._expense(date(2026, 8, 31))
+        await self._close()
+        with self.assertRaises(ConflictError):
+            await self.service.void_expense(
+                VoidExpenseCommand(expense_id=expense.id, reason="wrong", actor=self.actor),
+                uow=self.uow,
+            )
+
+    async def test_reopening_allows_changes_again_and_keeps_history(self) -> None:
+        await self._close()
+        await self.service.reopen_period(
+            organization_id=ORG, period="2026-08", reason="missed fuel receipt",
+            actor=self.actor, uow=self.uow,
+        )
+        await self._expense(date(2026, 8, 31))
+        self.assertEqual(self.uow.closed_periods.items[0].reopened_reason, "missed fuel receipt")
+
+    async def test_another_organization_cannot_be_closed_by_an_org_admin(self) -> None:
+        with self.assertRaises(AuthorizationError):
+            await self.service.close_period(
+                organization_id=OTHER_ORG, period="2026-08", actor=self.actor, uow=self.uow
+            )
 
 
 class MonthlyBillingRunTests(_Base):

@@ -229,3 +229,18 @@ def pay_invoice(
     )
     uow.parent_payments.add(payment)
     return payment
+
+
+class InMemoryClosedPeriodRepository:
+    def __init__(self) -> None:
+        self.items: list = []
+
+    def add(self, closed_period) -> None:
+        self.items.append(closed_period)
+
+    async def list_closed(self, organization_id):
+        return [
+            item
+            for item in self.items
+            if item.reopened_at is None and str(item.organization_id) == str(organization_id)
+        ]

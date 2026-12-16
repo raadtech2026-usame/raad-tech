@@ -773,3 +773,18 @@ class MyInvoicesResponse(BaseModel):
     balance_due: str
     invoices: list[ParentInvoiceDetailResponse]
     payments: list[ParentPaymentResponse]
+
+
+class ClosePeriodRequest(BaseModel):
+    organization_id: str | None = None
+    period: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class ReopenPeriodRequest(BaseModel):
+    organization_id: str | None = None
+    reason: str = Field(min_length=1, max_length=255)
+
+
+class ClosedPeriodResponse(BaseModel):
+    period: str
+    closed_at: datetime

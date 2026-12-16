@@ -57,6 +57,7 @@ from raad.modules.school_erp.domain.repositories import (
     ParentInvoiceRepository,
 )
 from _school_erp_ledger_fakes import (
+    InMemoryClosedPeriodRepository,
     InMemoryStudentBillingProfileRepository,
     billed_student_ids,
     InMemoryParentPaymentRepository,
@@ -255,6 +256,7 @@ class FakeSchoolErpUnitOfWork:
         self.student_billing_profiles = InMemoryStudentBillingProfileRepository()
         self.parent_invoices = InMemoryParentInvoiceRepository()
         self.parent_payments = InMemoryParentPaymentRepository()
+        self.closed_periods = InMemoryClosedPeriodRepository()
         self.recorded_events: list = []
         self.commit_count = 0
 

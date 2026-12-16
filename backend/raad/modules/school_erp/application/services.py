@@ -136,6 +136,7 @@ from raad.modules.transport_ops.application.services import (
 )
 from raad.modules.school_erp.domain.entities import (
     BilledChild,
+    ClosedPeriod,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -239,6 +240,19 @@ def _enforce_own_organization(*, actor: Principal, organization_id: str) -> None
 #: "no rows to derive a currency from" case (a family with zero invoices). Declared separately
 #: here — the application layer cannot import `infra` (`.claude/rules/backend.md` #2).
 _PARENT_FINANCE_DEFAULT_CURRENCY = "USD"
+
+
+async def _ensure_open(
+    uow: SchoolErpUnitOfWork, organization_id: str, *dated: date | str
+) -> None:
+    """Refuses (409) to change money dated in a closed month (ADR-0065)."""
+    periods = {d if isinstance(d, str) else f"{d.year:04d}-{d.month:02d}" for d in dated}
+    closed = await uow.closed_periods.list_closed(OrganizationId(organization_id))
+    hit = sorted(periods & {str(item.period) for item in closed})
+    if hit:
+        raise ConflictError(
+            f"The books for {', '.join(hit)} are closed. Reopen the month to change them."
+        )
 
 
 def _ensure_single_currency(*currency_sets: set[str], figure: str) -> str | None:
@@ -685,6 +699,7 @@ class SchoolErpApplicationService:
             actor=command.actor, organization_id=command.organization_id
         )
         async with uow:
+            await _ensure_open(uow, command.organization_id, command.occurred_on)
             category_id = await self._validate_category(
                 uow, command.category_id, expected=CategoryKind.INCOME
             )
@@ -719,6 +734,8 @@ class SchoolErpApplicationService:
             _enforce_own_organization(
                 actor=command.actor, organization_id=str(income.organization_id)
             )
+            if not income.is_voided:
+                await _ensure_open(uow, str(income.organization_id), income.occurred_on)
             income.void(
                 reason=command.reason, clock=self._clock, actor_id=command.actor.user_id
             )
@@ -735,6 +752,9 @@ class SchoolErpApplicationService:
                 raise NotFoundError("Income record not found")
             _enforce_own_organization(
                 actor=command.actor, organization_id=str(income.organization_id)
+            )
+            await _ensure_open(
+                uow, str(income.organization_id), income.occurred_on, command.occurred_on
             )
             category_id = await self._validate_category(
                 uow, command.category_id, expected=CategoryKind.INCOME
@@ -764,6 +784,7 @@ class SchoolErpApplicationService:
             actor=command.actor, organization_id=command.organization_id
         )
         async with uow:
+            await _ensure_open(uow, command.organization_id, command.occurred_on)
             if command.reference and command.reference.startswith("SALARY-"):
                 existing_salary = await uow.expenses.list_page(
                     OffsetPageRequest(page=1, page_size=1),
@@ -807,6 +828,8 @@ class SchoolErpApplicationService:
             _enforce_own_organization(
                 actor=command.actor, organization_id=str(expense.organization_id)
             )
+            if not expense.is_voided:
+                await _ensure_open(uow, str(expense.organization_id), expense.occurred_on)
             expense.void(
                 reason=command.reason, clock=self._clock, actor_id=command.actor.user_id
             )
@@ -823,6 +846,9 @@ class SchoolErpApplicationService:
                 raise NotFoundError("Expense record not found")
             _enforce_own_organization(
                 actor=command.actor, organization_id=str(expense.organization_id)
+            )
+            await _ensure_open(
+                uow, str(expense.organization_id), expense.occurred_on, command.occurred_on
             )
             category_id = await self._validate_category(
                 uow, command.category_id, expected=CategoryKind.EXPENSE
@@ -843,6 +869,55 @@ class SchoolErpApplicationService:
             uow.record_events(expense.pull_domain_events())
             await uow.commit()
             return expense_to_dto(expense)
+
+    # ==========================================================================================
+    # Closed months (ADR-0065)
+    # ==========================================================================================
+
+    async def list_closed_periods(
+        self, *, organization_id: str, actor: Principal, uow: SchoolErpUnitOfWork
+    ) -> list[ClosedPeriod]:
+        _enforce_own_organization(actor=actor, organization_id=organization_id)
+        async with uow:
+            return await uow.closed_periods.list_closed(OrganizationId(organization_id))
+
+    async def close_period(
+        self, *, organization_id: str, period: str, actor: Principal,
+        uow: SchoolErpUnitOfWork,
+    ) -> ClosedPeriod:
+        """Closing a month that is already closed returns it unchanged."""
+        _enforce_own_organization(actor=actor, organization_id=organization_id)
+        billing_period = BillingPeriod(period)
+        async with uow:
+            for item in await uow.closed_periods.list_closed(OrganizationId(organization_id)):
+                if item.period == billing_period:
+                    return item
+            closed = ClosedPeriod.close(
+                id=self._id_generator.new_id(),
+                organization_id=OrganizationId(organization_id),
+                period=billing_period,
+                clock=self._clock,
+                actor_id=actor.user_id,
+            )
+            uow.closed_periods.add(closed)
+            uow.record_events(closed.pull_domain_events())
+            await uow.commit()
+            return closed
+
+    async def reopen_period(
+        self, *, organization_id: str, period: str, reason: str | None, actor: Principal,
+        uow: SchoolErpUnitOfWork,
+    ) -> None:
+        _enforce_own_organization(actor=actor, organization_id=organization_id)
+        billing_period = BillingPeriod(period)
+        async with uow:
+            for item in await uow.closed_periods.list_closed(OrganizationId(organization_id)):
+                if item.period == billing_period:
+                    item.reopen(reason=reason, clock=self._clock, actor_id=actor.user_id)
+                    uow.record_events(item.pull_domain_events())
+                    await uow.commit()
+                    return
+            raise NotFoundError(f"{period} is not closed")
 
     # ==========================================================================================
     # Read models
@@ -1390,6 +1465,7 @@ class ParentFinanceApplicationService:
         period = BillingPeriod(command.period)
 
         async with school_erp_uow:
+            await _ensure_open(school_erp_uow, command.organization_id, str(period))
             families, skipped = await self._plan_generation(
                 organization_id=command.organization_id,
                 period=period,
@@ -1449,6 +1525,7 @@ class ParentFinanceApplicationService:
         _enforce_own_organization(actor=actor, organization_id=organization_id)
         billing_period = BillingPeriod(period)
         async with school_erp_uow:
+            await _ensure_open(school_erp_uow, organization_id, str(billing_period))
             families, skipped = await self._plan_generation(
                 organization_id=organization_id,
                 period=billing_period,
@@ -1739,6 +1816,9 @@ class ParentFinanceApplicationService:
             _enforce_own_organization(
                 actor=command.actor, organization_id=str(invoice.organization_id)
             )
+            await _ensure_open(
+                school_erp_uow, str(invoice.organization_id), str(invoice.period)
+            )
             invoice.cancel(
                 reason=command.reason, clock=self._clock, actor_id=command.actor.user_id
             )
@@ -1963,6 +2043,9 @@ class ParentFinanceApplicationService:
                 total = _decimal(command.amount, field="amount")
                 if total <= _ZERO:
                     raise DomainError("Payment amount must be greater than zero")
+                await _ensure_open(
+                    school_erp_uow, str(invoice.organization_id), command.received_on
+                )
                 money = Money(amount=total, currency=command.currency)
                 invoice.ensure_accepts_payment(money.currency)
                 line_allocations = self._resolve_allocations(invoice, command, total)
@@ -2119,6 +2202,10 @@ class ParentFinanceApplicationService:
             invoice = await school_erp_uow.parent_invoices.get(payment.invoice_id)
             if invoice is None:
                 raise NotFoundError("Parent invoice not found")
+            if not payment.is_voided:
+                await _ensure_open(
+                    school_erp_uow, str(payment.organization_id), payment.received_on
+                )
             if payment.void(
                 reason=command.reason, clock=self._clock, actor_id=command.actor.user_id
             ):

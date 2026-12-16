@@ -23,7 +23,7 @@ schema. The prefix makes the boundary visible in `\\dt` output.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -512,4 +512,24 @@ class StudentBillingProfileModel(AuditedTableMixin, Base):
             name="ux_erp_student_billing_profiles__org_student",
         ),
         CheckConstraint("monthly_fee >= 0", name="ck_erp_student_billing_profiles__fee"),
+    )
+
+
+class ClosedPeriodModel(AuditedTableMixin, Base):
+    __tablename__ = "erp_closed_periods"
+
+    organization_id: Mapped[str] = mapped_column(CHAR(26), nullable=False)
+    period: Mapped[str] = mapped_column(CHAR(7), nullable=False)
+    closed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reopened_reason: Mapped[str | None] = mapped_column(VARCHAR(255), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ux_erp_closed_periods__org_period",
+            "organization_id",
+            "period",
+            unique=True,
+            postgresql_where=text("reopened_at IS NULL"),
+        ),
     )

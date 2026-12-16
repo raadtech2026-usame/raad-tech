@@ -37,6 +37,7 @@ from raad.core.pagination import (
     SortSpec,
 )
 from raad.modules.school_erp.domain.entities import (
+    ClosedPeriod,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -609,4 +610,15 @@ class ParentPaymentRepository(ABC):
     @abstractmethod
     async def currencies_between(self, *, start: date, end: date) -> set[str]:
         """The distinct currencies among exactly the payments the three sums above add up."""
+        raise NotImplementedError
+
+
+class ClosedPeriodRepository(ABC):
+    @abstractmethod
+    def add(self, closed_period: ClosedPeriod) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_closed(self, organization_id: OrganizationId) -> list[ClosedPeriod]:
+        """Every month currently closed for this organization (reopened ones excluded)."""
         raise NotImplementedError

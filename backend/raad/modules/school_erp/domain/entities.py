@@ -2034,3 +2034,57 @@ class StudentBillingProfile(_AggregateRoot):
                 actor_id=actor_id,
             )
         )
+
+
+class ClosedPeriod(_AggregateRoot):
+    """A month whose books are closed (ADR-0065). While closed, no money dated in it changes.
+
+    Reopening is kept on the row, never deleted: closing a month again adds a new row.
+    """
+
+    def __init__(
+        self,
+        *,
+        id: str,
+        organization_id: OrganizationId,
+        period: BillingPeriod,
+        closed_at: datetime,
+        reopened_at: datetime | None = None,
+        reopened_reason: str | None = None,
+    ) -> None:
+        super().__init__()
+        self.id = id
+        self.organization_id = organization_id
+        self.period = period
+        self.closed_at = closed_at
+        self.reopened_at = reopened_at
+        self.reopened_reason = reopened_reason
+
+    @classmethod
+    def close(
+        cls, *, id: str, organization_id: OrganizationId, period: BillingPeriod,
+        clock: Clock, actor_id: str | None = None,
+    ) -> "ClosedPeriod":
+        now = clock.now()
+        if str(period) >= f"{now.year:04d}-{now.month:02d}":
+            raise DomainError("Only a month that has ended can be closed")
+        closed = cls(id=id, organization_id=organization_id, period=period, closed_at=now)
+        closed._record(
+            erp_events.period_closed(
+                closed_period_id=id, organization_id=str(organization_id),
+                period=str(period), occurred_at=now, actor_id=actor_id,
+            )
+        )
+        return closed
+
+    def reopen(self, *, reason: str | None, clock: Clock, actor_id: str | None = None) -> None:
+        cleaned = _require_void_reason(reason)
+        self.reopened_at = clock.now()
+        self.reopened_reason = cleaned
+        self._record(
+            erp_events.period_reopened(
+                closed_period_id=self.id, organization_id=str(self.organization_id),
+                period=str(self.period), reason=cleaned,
+                occurred_at=self.reopened_at, actor_id=actor_id,
+            )
+        )

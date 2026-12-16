@@ -58,6 +58,9 @@ from raad.modules.school_erp.api.schemas import (
     DriverFinanceTotalsResponse,
     SetDriverStudentPaidRequest,
     CancelParentInvoiceRequest,
+    ClosedPeriodResponse,
+    ClosePeriodRequest,
+    ReopenPeriodRequest,
     ExpenseResponse as _ExpenseResponse,
     IncomeResponse as _IncomeResponse,
     MyInvoicesResponse,
@@ -1998,4 +2001,76 @@ def my_invoices_response(dto: MyInvoicesDTO) -> MyInvoicesResponse:
             "invoices": [_parent_invoice_detail_response(item) for item in dto.invoices],
             "payments": [parent_payment_response(item) for item in dto.payments],
         }
+    )
+
+
+# ==================================================================================================
+# Closed months (ADR-0065)
+# ==================================================================================================
+
+
+@school_finance_router.get(
+    "/closed-periods",
+    response_model=list[ClosedPeriodResponse],
+    summary="List the months whose books are closed",
+)
+async def list_closed_periods(
+    organization_id: str | None = Query(default=None),
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.closed_periods.list"))
+    ),
+    service: SchoolErpApplicationService = Depends(get_school_erp_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> list[ClosedPeriodResponse]:
+    items = await service.list_closed_periods(
+        organization_id=_resolve_organization_id(principal, organization_id),
+        actor=principal,
+        uow=uow,
+    )
+    return [ClosedPeriodResponse(period=str(i.period), closed_at=i.closed_at) for i in items]
+
+
+@school_finance_router.post(
+    "/closed-periods",
+    response_model=ClosedPeriodResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Close a month's books",
+)
+async def close_period(
+    body: ClosePeriodRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.closed_periods.manage"))
+    ),
+    service: SchoolErpApplicationService = Depends(get_school_erp_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> ClosedPeriodResponse:
+    item = await service.close_period(
+        organization_id=_resolve_organization_id(principal, body.organization_id),
+        period=body.period,
+        actor=principal,
+        uow=uow,
+    )
+    return ClosedPeriodResponse(period=str(item.period), closed_at=item.closed_at)
+
+
+@school_finance_router.post(
+    "/closed-periods/{period}/reopen",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reopen a closed month",
+)
+async def reopen_period(
+    period: str,
+    body: ReopenPeriodRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.closed_periods.manage"))
+    ),
+    service: SchoolErpApplicationService = Depends(get_school_erp_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> None:
+    await service.reopen_period(
+        organization_id=_resolve_organization_id(principal, body.organization_id),
+        period=period,
+        reason=body.reason,
+        actor=principal,
+        uow=uow,
     )

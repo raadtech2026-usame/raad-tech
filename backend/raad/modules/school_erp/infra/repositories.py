@@ -36,6 +36,7 @@ from raad.core.pagination import (
 from raad.core.tenancy.scope import TenantRegionScope
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.domain.entities import (
+    ClosedPeriod,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -48,6 +49,7 @@ from raad.modules.school_erp.domain.entities import (
     StudentPayment,
 )
 from raad.modules.school_erp.domain.repositories import (
+    ClosedPeriodRepository,
     ExpenseRepository,
     FeePlanRepository,
     FinanceTotals,
@@ -79,6 +81,8 @@ from raad.modules.school_erp.domain.value_objects import (
     VehicleId,
 )
 from raad.modules.school_erp.infra.mappers import (
+    closed_period_to_model,
+    model_to_closed_period,
     expense_to_model,
     fee_plan_to_model,
     financial_category_to_model,
@@ -101,6 +105,7 @@ from raad.modules.school_erp.infra.mappers import (
     student_payment_to_model,
 )
 from raad.modules.school_erp.infra.models import (
+    ClosedPeriodModel,
     ExpenseModel,
     FeePlanModel,
     FinancialCategoryModel,
@@ -144,6 +149,16 @@ def _dec(value: object) -> Decimal:
 # ============================================================================================
 # FinancialCategory
 # ============================================================================================
+
+
+def _not_cancelled(model):
+    """The one SQL statement of "this invoice still counts" (ADR-0064/0065)."""
+    return model.status != "cancelled"
+
+
+def _outstanding(amount, paid):
+    """The one SQL statement of "what is still owed": never negative, per row."""
+    return func.greatest(amount - paid, 0)
 
 
 class SqlAlchemyFinancialCategoryRepository(
@@ -427,7 +442,7 @@ class SqlAlchemyStudentInvoiceRepository(
         in a bus's expected income.
         """
         net = self.model.amount - self.model.discount_amount
-        outstanding = func.greatest(net - self.model.amount_paid, 0)
+        outstanding = _outstanding(net, self.model.amount_paid)
         is_settled = case((self.model.amount_paid >= net, 1), else_=0)
 
         statement = self._apply_scope(
@@ -448,7 +463,7 @@ class SqlAlchemyStudentInvoiceRepository(
             )
             .where(
                 self.model.deleted_at.is_(None),
-                self.model.status != "cancelled",
+                _not_cancelled(self.model),
             )
             .group_by(self.model.vehicle_id)
         )
@@ -475,7 +490,7 @@ class SqlAlchemyStudentInvoiceRepository(
         self, *, period: BillingPeriod | None = None
     ) -> FinanceTotals:
         net = self.model.amount - self.model.discount_amount
-        outstanding = func.greatest(net - self.model.amount_paid, 0)
+        outstanding = _outstanding(net, self.model.amount_paid)
 
         statement = self._apply_scope(
             select(
@@ -492,7 +507,7 @@ class SqlAlchemyStudentInvoiceRepository(
                 func.min(self.model.currency).label("currency"),
             ).where(
                 self.model.deleted_at.is_(None),
-                self.model.status != "cancelled",
+                _not_cancelled(self.model),
             )
         )
         if period is not None:
@@ -1122,7 +1137,7 @@ class SqlAlchemyParentInvoiceRepository(
             .distinct()
         )
         if not include_cancelled:
-            statement = statement.where(self.model.status != "cancelled")
+            statement = statement.where(_not_cancelled(self.model))
         rows = (await self._session.execute(statement)).scalars().all()
         return {_char(student_id) for student_id in rows}
 
@@ -1135,7 +1150,7 @@ class SqlAlchemyParentInvoiceRepository(
             .where(
                 self.model.parent_id == str(parent_id),
                 self.model.period == str(period),
-                self.model.status != "cancelled",
+                _not_cancelled(self.model),
                 self.model.deleted_at.is_(None),
             )
         )
@@ -1161,7 +1176,7 @@ class SqlAlchemyParentInvoiceRepository(
             )
         )
         if not include_cancelled:
-            statement = statement.where(self.model.status != "cancelled")
+            statement = statement.where(_not_cancelled(self.model))
         rows = (await self._session.execute(statement)).scalars().all()
         return {_char(pid) for pid in rows if pid is not None}
 
@@ -1213,7 +1228,7 @@ class SqlAlchemyParentInvoiceRepository(
     async def summarise_totals(
         self, *, period: BillingPeriod | None = None
     ) -> FinanceTotals:
-        outstanding = func.greatest(self.model.amount - self.model.amount_paid, 0)
+        outstanding = _outstanding(self.model.amount, self.model.amount_paid)
         statement = self._apply_scope(
             select(
                 func.coalesce(func.sum(self.model.amount), 0).label("expected_amount"),
@@ -1228,7 +1243,7 @@ class SqlAlchemyParentInvoiceRepository(
                 func.min(self.model.currency).label("currency"),
             ).where(
                 self.model.deleted_at.is_(None),
-                self.model.status != "cancelled",
+                _not_cancelled(self.model),
             )
         )
         if period is not None:
@@ -1271,7 +1286,7 @@ class SqlAlchemyParentInvoiceRepository(
         hide another student's real debt inside a bus total."""
         line = ParentInvoiceLineModel
         invoice = self.model
-        outstanding = func.greatest(line.amount - line.amount_paid, 0)
+        outstanding = _outstanding(line.amount, line.amount_paid)
         per_student = self._apply_scope(
             select(
                 line.vehicle_id.label("vehicle_id"),
@@ -1283,7 +1298,7 @@ class SqlAlchemyParentInvoiceRepository(
             .join(invoice, invoice.id == line.parent_invoice_id)
             .where(
                 invoice.deleted_at.is_(None),
-                invoice.status != "cancelled",
+                _not_cancelled(invoice),
                 invoice.invoice_date >= start,
                 invoice.invoice_date <= end,
                 line.deleted_at.is_(None),
@@ -1327,7 +1342,7 @@ class SqlAlchemyParentInvoiceRepository(
             select(self.model.currency)
             .where(
                 self.model.deleted_at.is_(None),
-                self.model.status != "cancelled",
+                _not_cancelled(self.model),
             )
             .distinct()
         )
@@ -1342,7 +1357,7 @@ class SqlAlchemyParentInvoiceRepository(
             .where(
                 self.model.invoice_date >= start,
                 self.model.invoice_date <= end,
-                self.model.status != "cancelled",
+                _not_cancelled(self.model),
                 self.model.deleted_at.is_(None),
             )
             .distinct()
@@ -1525,6 +1540,42 @@ class SqlAlchemyParentPaymentRepository(
 # ============================================================================================
 
 
+class SqlAlchemyClosedPeriodRepository(
+    SqlAlchemyRepositoryBase[ClosedPeriodModel], ClosedPeriodRepository
+):
+    model = ClosedPeriodModel
+
+    def __init__(
+        self, session: AsyncSession, *, scope: TenantRegionScope | None = None
+    ) -> None:
+        super().__init__(session, scope=scope)
+        self._tracked: dict[str, tuple[ClosedPeriod, ClosedPeriodModel]] = {}
+
+    def add(self, closed_period: ClosedPeriod) -> None:
+        model = closed_period_to_model(closed_period)
+        self._session.add(model)
+        self._tracked[closed_period.id] = (closed_period, model)
+
+    async def list_closed(self, organization_id: OrganizationId) -> list[ClosedPeriod]:
+        statement = self._apply_scope(
+            select(self.model).where(
+                self.model.organization_id == str(organization_id),
+                self.model.reopened_at.is_(None),
+            )
+        ).order_by(self.model.period.desc())
+        result = await self._session.execute(statement)
+        items: list[ClosedPeriod] = []
+        for model in result.scalars():
+            item = model_to_closed_period(model)
+            tracked = self._tracked.setdefault(item.id, (item, model))
+            items.append(tracked[0])
+        return items
+
+    def flush_tracked_changes(self) -> None:
+        for item, model in self._tracked.values():
+            closed_period_to_model(item, existing=model)
+
+
 class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
     """Concrete `SchoolErpUnitOfWork` (Backend LLD §8.2/§6.2). Constructs this module's six
     repositories once the session is open, and re-syncs every tracked aggregate's in-place
@@ -1542,6 +1593,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
     student_payments: SqlAlchemyStudentPaymentRepository
     income: SqlAlchemyIncomeRepository
     expenses: SqlAlchemyExpenseRepository
+    closed_periods: SqlAlchemyClosedPeriodRepository
     parent_billing_profiles: SqlAlchemyParentBillingProfileRepository
     student_billing_profiles: SqlAlchemyStudentBillingProfileRepository
     parent_invoices: SqlAlchemyParentInvoiceRepository
@@ -1561,6 +1613,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
         )
         self.income = SqlAlchemyIncomeRepository(self.session, scope=self.scope)
         self.expenses = SqlAlchemyExpenseRepository(self.session, scope=self.scope)
+        self.closed_periods = SqlAlchemyClosedPeriodRepository(self.session, scope=self.scope)
         self.parent_billing_profiles = SqlAlchemyParentBillingProfileRepository(
             self.session, scope=self.scope
         )
@@ -1582,6 +1635,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
         self.student_payments.flush_tracked_changes()
         self.income.flush_tracked_changes()
         self.expenses.flush_tracked_changes()
+        self.closed_periods.flush_tracked_changes()
         self.parent_billing_profiles.flush_tracked_changes()
         self.student_billing_profiles.flush_tracked_changes()
         self.parent_invoices.flush_tracked_changes()

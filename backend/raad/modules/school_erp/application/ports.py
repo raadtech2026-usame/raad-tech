@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from raad.core.db.unit_of_work import UnitOfWork
 from raad.modules.school_erp.domain.repositories import (
+    ClosedPeriodRepository,
     ExpenseRepository,
     FeePlanRepository,
     FinancialCategoryRepository,
@@ -82,6 +83,8 @@ class SchoolErpUnitOfWork(UnitOfWork):
     student_payments: StudentPaymentRepository
     income: IncomeRepository
     expenses: ExpenseRepository
+    #: ADR-0065: months whose books are closed.
+    closed_periods: ClosedPeriodRepository
     #: ADR-0042: the real Parent-facing billing aggregates. `student_invoices`/`student_payments`
     #: above are unmodified and remain the historical record (ADR-0042 decision 2).
     parent_billing_profiles: ParentBillingProfileRepository

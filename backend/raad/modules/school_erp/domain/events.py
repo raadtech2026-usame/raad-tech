@@ -859,3 +859,31 @@ def parent_invoice_cancelled(
         occurred_at=occurred_at,
         payload={"invoice_id": invoice_id, "reason": reason, "actor_id": actor_id},
     )
+
+
+def period_closed(
+    *, closed_period_id: str, organization_id: str, period: str,
+    occurred_at: datetime, actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="school_erp.period_closed",
+        aggregate_type="ClosedPeriod",
+        aggregate_id=closed_period_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={"period": period, "actor_id": actor_id},
+    )
+
+
+def period_reopened(
+    *, closed_period_id: str, organization_id: str, period: str, reason: str,
+    occurred_at: datetime, actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="school_erp.period_reopened",
+        aggregate_type="ClosedPeriod",
+        aggregate_id=closed_period_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={"period": period, "reason": reason, "actor_id": actor_id},
+    )

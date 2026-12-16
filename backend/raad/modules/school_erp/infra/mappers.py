@@ -21,6 +21,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from raad.modules.school_erp.domain.entities import (
+    ClosedPeriod,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -65,6 +66,7 @@ from raad.modules.school_erp.domain.value_objects import (
     VehicleId,
 )
 from raad.modules.school_erp.infra.models import (
+    ClosedPeriodModel,
     ExpenseModel,
     FeePlanModel,
     FinancialCategoryModel,
@@ -603,4 +605,27 @@ def model_to_student_billing_profile(model: StudentBillingProfileModel) -> Stude
         monthly_fee=Money(amount=_dec(model.monthly_fee), currency=_char(model.currency)),
         created_at=model.created_at,
         updated_at=model.updated_at,
+    )
+
+
+def closed_period_to_model(
+    closed: ClosedPeriod, *, existing: ClosedPeriodModel | None = None
+) -> ClosedPeriodModel:
+    model = existing if existing is not None else ClosedPeriodModel(id=closed.id)
+    model.organization_id = str(closed.organization_id)
+    model.period = str(closed.period)
+    model.closed_at = _to_naive_utc(closed.closed_at)
+    model.reopened_at = _to_naive_utc(closed.reopened_at) if closed.reopened_at else None
+    model.reopened_reason = closed.reopened_reason
+    return model
+
+
+def model_to_closed_period(model: ClosedPeriodModel) -> ClosedPeriod:
+    return ClosedPeriod(
+        id=_char(model.id),
+        organization_id=OrganizationId(_char(model.organization_id)),
+        period=BillingPeriod(_char(model.period)),
+        closed_at=model.closed_at,
+        reopened_at=model.reopened_at,
+        reopened_reason=model.reopened_reason,
     )
