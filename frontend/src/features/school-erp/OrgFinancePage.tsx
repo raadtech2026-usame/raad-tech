@@ -51,6 +51,7 @@ import {
   type LedgerEntry,
 } from "./api";
 import { BusSalaryStatus } from "./BusSalaryStatus";
+import { ClosedMonthsCard } from "./ClosedMonthsCard";
 import { CategoryForm } from "./CategoryForm";
 import { LedgerEntryForm } from "./LedgerEntryForm";
 import { VehicleFinanceSection, type VehicleLedgerAction } from "./VehicleFinanceSection";
@@ -104,7 +105,7 @@ import styles from "./OrgFinancePage.module.css";
  * (see `api.ts`'s own note on why).
  */
 
-type LedgerTab = "invoices" | "vehicles" | "income" | "expenses" | "categories";
+type LedgerTab = "invoices" | "vehicles" | "income" | "expenses" | "categories" | "books";
 
 const LEDGER_TABS: { id: LedgerTab; label: string }[] = [
   { id: "invoices", label: "Parent invoices" },
@@ -112,6 +113,7 @@ const LEDGER_TABS: { id: LedgerTab; label: string }[] = [
   { id: "income", label: "Income" },
   { id: "expenses", label: "Expenses" },
   { id: "categories", label: "Categories" },
+  { id: "books", label: "Close month" },
 ];
 
 const LIST_PARAMS = { page: 1, pageSize: 25, sort: null, filters: {}, search: "" };
@@ -821,6 +823,8 @@ export function OrgFinancePage() {
               )}
             </>
           )}
+
+          {tab === "books" && <ClosedMonthsCard canManage={canManage} />}
 
           {tab === "categories" && (
             <>

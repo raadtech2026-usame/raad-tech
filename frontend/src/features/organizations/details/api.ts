@@ -11,8 +11,6 @@ import { listInvoices, listPayments, listPlans, listSubscriptions } from "../../
 import {
   listExpenses,
   listIncome,
-  listStudentInvoices,
-  listStudentPayments,
 } from "../../school-erp/api";
 
 /**
@@ -108,12 +106,6 @@ export const orgAudit = (organizationId: string, params?: Partial<OffsetListPara
 
 export const orgParentInvoices = (organizationId: string) =>
   listParentInvoices({ page: 1, pageSize: 25, organizationId });
-
-export const orgStudentInvoices = (organizationId: string) =>
-  listStudentInvoices(orgScopedParams(organizationId));
-
-export const orgStudentPayments = (organizationId: string) =>
-  listStudentPayments(orgScopedParams(organizationId));
 
 export const orgIncome = (organizationId: string) =>
   listIncome(orgScopedParams(organizationId));

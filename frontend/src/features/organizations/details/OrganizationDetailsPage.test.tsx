@@ -24,8 +24,6 @@ vi.mock("./api", () => ({
   orgPayments: vi.fn(),
   orgAudit: vi.fn(),
   orgParentInvoices: vi.fn(),
-  orgStudentInvoices: vi.fn(),
-  orgStudentPayments: vi.fn(),
   orgIncome: vi.fn(),
   orgExpenses: vi.fn(),
   orgStudentCount: vi.fn(),
@@ -102,7 +100,7 @@ describe("OrganizationDetailsPage", () => {
     for (const key of [
       "orgUsers", "orgVehicles", "orgDevices", "orgDrivers", "orgRoutes",
       "orgSubscriptions", "orgSubscriptionInvoices", "orgPlanCatalog", "orgInvoices", "orgPayments", "orgAudit",
-      "orgParentInvoices", "orgStudentInvoices", "orgStudentPayments", "orgIncome", "orgExpenses",
+      "orgParentInvoices", "orgIncome", "orgExpenses",
     ] as const) {
       vi.mocked(detailApi[key]).mockReset().mockResolvedValue(emptyPage() as never);
     }

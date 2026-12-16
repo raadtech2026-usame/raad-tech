@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Plus, Search, UsersRound } from "lucide-react";
+import { Plus, Search, UsersRound, Wallet } from "lucide-react";
 import { usePageHeader } from "../../../app/layout/PageHeaderContext";
 import { usePaginatedQuery } from "../../../shared/hooks/usePaginatedQuery";
 import { useAuthStore } from "../../../shared/stores/authStore";
@@ -25,6 +25,7 @@ import { ExpiringDocumentsPanel } from "./ExpiringDocumentsPanel";
 import { GrantDriverAccessForm } from "./GrantDriverAccessForm";
 import { RecordDocumentForm } from "./RecordDocumentForm";
 import { StaffForm } from "./StaffForm";
+import { PaySalariesDrawer } from "./PaySalariesDrawer";
 import { SalaryPaymentForm } from "./SalaryPaymentForm";
 import { StaffBusesSection, StaffDocumentsSection } from "./StaffSections";
 import { StaffSetupPanel } from "./StaffSetupPanel";
@@ -75,6 +76,7 @@ export function TransportStaffPage() {
   const [documentForm, setDocumentForm] = useState<{ renewing: StaffDocument | null } | null>(null);
   const [driverAccessOpen, setDriverAccessOpen] = useState(false);
   const [salaryPaymentOpen, setSalaryPaymentOpen] = useState(false);
+  const [salaryRunOpen, setSalaryRunOpen] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<StaffStatus | null>(null);
 
   const selectedId = searchParams.get("staff");
@@ -222,6 +224,11 @@ export function TransportStaffPage() {
                 aria-label="Search staff"
               />
               {canManage && (
+                <Button variant="secondary" leadingIcon={<Wallet size={15} />} onClick={() => setSalaryRunOpen(true)}>
+                  Pay salaries
+                </Button>
+              )}
+              {canManage && (
                 <Button leadingIcon={<Plus size={15} />} onClick={() => setFormOpen("new")}>
                   New staff member
                 </Button>
@@ -264,6 +271,8 @@ export function TransportStaffPage() {
           )}
         </>
       )}
+
+      {canManage && salaryRunOpen && <PaySalariesDrawer open onClose={() => setSalaryRunOpen(false)} />}
 
       <DetailDrawer
         open={selectedId !== null}

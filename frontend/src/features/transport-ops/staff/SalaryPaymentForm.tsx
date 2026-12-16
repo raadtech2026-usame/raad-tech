@@ -19,7 +19,7 @@ const schema = z.object({
   occurredOn: z.string().min(1, "Choose the payment date"),
   amount: z.string().trim().regex(/^\d{1,10}(\.\d{1,2})?$/, "Enter a valid amount"),
   categoryId: z.string(),
-  vehicleId: z.string().min(1, "Choose the bus this salary belongs to"),
+  vehicleId: z.string(),
 });
 type Values = z.infer<typeof schema>;
 
@@ -115,7 +115,7 @@ export function SalaryPaymentForm({ open, onClose, staff }: { open: boolean; onC
         currency: staff.salaryCurrency ?? "USD",
         occurredOn: values.occurredOn,
         categoryId: categoryId ?? null,
-        vehicleId: values.vehicleId,
+        vehicleId: values.vehicleId || null,
         description: `Bus staff salary paid to ${staff.fullName} for ${values.period}`,
         reference: `SALARY-${staff.id}-${values.period}`,
       });
@@ -157,9 +157,9 @@ export function SalaryPaymentForm({ open, onClose, staff }: { open: boolean; onC
         <FormField label={`Amount (${staff.salaryCurrency ?? "USD"})`} error={errors.amount?.message}>
           <Input type="number" min="0.01" step="0.01" {...register("amount")} aria-label="Salary payment amount" />
         </FormField>
-        <FormField label="Bus" error={errors.vehicleId?.message} hint="This links the salary expense to the bus and its crew.">
+        <FormField label="Bus (optional)" error={errors.vehicleId?.message} hint="This links the salary expense to the bus and its crew.">
           <Select {...register("vehicleId")} aria-label="Salary bus" disabled={vehiclesQuery.isLoading}>
-            <option value="">Choose a bus</option>
+            <option value="">No bus</option>
             {availableVehicles.map((vehicle) => (
               <option key={vehicle.id} value={vehicle.id}>
                 {vehicle.label}

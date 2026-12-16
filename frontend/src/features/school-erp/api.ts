@@ -452,27 +452,6 @@ export async function getProfitAndLoss(start: string, end: string): Promise<Prof
   };
 }
 
-/** Legacy per-student invoices (before ADR-0042, 2026-09-11) — read-only history, used by the
- * platform Organization Details page. New billing is Parent Invoices. */
-export async function listStudentInvoices(
-  params: OffsetListParams,
-): Promise<OffsetPage<StudentInvoice>> {
-  const wire = await apiRequest<OffsetPageWire<StudentInvoiceWire>>(
-    `/school-finance/student-invoices?${buildOffsetListQuery(params)}`,
-  );
-  return toOffsetPage(wire, toStudentInvoice);
-}
-
-/** Legacy per-student payments — read-only history, see `listStudentInvoices`. */
-export async function listStudentPayments(
-  params: OffsetListParams,
-): Promise<OffsetPage<StudentPayment>> {
-  const wire = await apiRequest<OffsetPageWire<StudentPaymentWire>>(
-    `/school-finance/student-payments?${buildOffsetListQuery(params)}`,
-  );
-  return toOffsetPage(wire, toStudentPayment);
-}
-
 export async function listCategories(
   params: OffsetListParams,
 ): Promise<OffsetPage<FinancialCategory>> {
@@ -900,4 +879,22 @@ export function formatAmount(amount: string, currency: string): string {
 export function currentPeriod(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export interface ClosedPeriod {
+  period: string;
+  closedAt: string;
+}
+
+export async function listClosedPeriods(): Promise<ClosedPeriod[]> {
+  const wire = await apiRequest<{ period: string; closed_at: string }[]>("/school-finance/closed-periods");
+  return wire.map((item) => ({ period: item.period, closedAt: item.closed_at }));
+}
+
+export async function closePeriod(period: string): Promise<void> {
+  await apiRequest("/school-finance/closed-periods", { method: "POST", body: { period } });
+}
+
+export async function reopenPeriod(period: string, reason: string): Promise<void> {
+  await apiRequest(`/school-finance/closed-periods/${period}/reopen`, { method: "POST", body: { reason } });
 }

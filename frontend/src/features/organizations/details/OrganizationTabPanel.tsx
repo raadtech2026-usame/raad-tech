@@ -25,8 +25,6 @@ import {
   orgRoutes,
   orgStudentCount,
   orgParentInvoices,
-  orgStudentInvoices,
-  orgStudentPayments,
   orgUsers,
   orgVehicles,
 } from "./api";
@@ -387,40 +385,6 @@ export function OrganizationTabPanel({
                 { header: "Paid", cell: (r) => r.amountPaid, align: "right" },
                 { header: "Balance", cell: (r) => r.balanceDue, align: "right" },
                 { header: "Status", cell: (r) => r.status },
-              ]}
-            />
-          </section>
-          <section>
-            <h3 className={styles.sectionTitle}>Legacy student invoices (before 2026-09-11)</h3>
-            <DataList
-              queryKey={[...base, "student-invoices"]}
-              queryFn={() => orgStudentInvoices(organizationId)}
-              rowKey={(row) => row.id}
-              emptyTitle="No student invoices"
-              emptyDescription="This school has not billed any students yet."
-              columns={[
-                { header: "Period", cell: (r) => r.period },
-                { header: "Student", cell: (r) => <span className={styles.mono}>{r.studentId}</span> },
-                { header: "Net", cell: (r) => `${r.netAmount} ${r.currency}`, align: "right" },
-                { header: "Paid", cell: (r) => r.amountPaid, align: "right" },
-                { header: "Balance", cell: (r) => r.balanceDue, align: "right" },
-                { header: "Status", cell: (r) => r.status.replace(/_/g, " ") },
-              ]}
-            />
-          </section>
-          <section>
-            <h3 className={styles.sectionTitle}>Legacy student payments (before 2026-09-11)</h3>
-            <DataList
-              queryKey={[...base, "student-payments"]}
-              queryFn={() => orgStudentPayments(organizationId)}
-              rowKey={(row) => row.id}
-              emptyTitle="No student payments"
-              emptyDescription="No family has paid against a student invoice yet."
-              columns={[
-                { header: "Received", cell: (r) => r.receivedOn },
-                { header: "Amount", cell: (r) => `${r.amount} ${r.currency}`, align: "right" },
-                { header: "Method", cell: (r) => r.method.replace(/_/g, " ") },
-                { header: "State", cell: (r) => (r.isVoided ? "Voided" : "Recorded") },
               ]}
             />
           </section>
