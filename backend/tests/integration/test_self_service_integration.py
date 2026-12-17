@@ -81,6 +81,7 @@ def _db_available() -> bool:
 _SKIP_REASON = "RAAD_DB__URL not configured — PostgreSQL integration tests require a live database."
 
 CLEANUP = (
+    "DELETE FROM student_attendance WHERE organization_id = ANY(:orgs)",
     "DELETE FROM incident_notes WHERE incident_id IN "
     "(SELECT id FROM incidents WHERE organization_id = ANY(:orgs))",
     "DELETE FROM incidents WHERE organization_id = ANY(:orgs)",
@@ -380,6 +381,77 @@ class SelfServiceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([s.student_id for s in trip.students], [self.world.student_a])
         self.assertNotIn(self.world.student_b, repr(trips))
         self.assertNotIn("Student B", repr(trips))
+
+    # ---- absence (the parent's "not today") -----------------------------------------------------
+
+    async def _mark(self, trip_id: str, student_id: str, status: str) -> None:
+        uow = self.uow()
+        async with uow:
+            await uow.attendances.record_attendance(
+                id=self.world.ids.new_id(),
+                organization_id=str(self.world.org_id),
+                trip_id=trip_id,
+                student_id=student_id,
+                vehicle_id=self.world.vehicle_id,
+                route_id=self.world.route_id,
+                attendance_date=self.world.today,
+                status=status,
+                marked_by_user_id=None,
+                marked_at=datetime.now(timezone.utc),
+                notes=None,
+            )
+            await uow.commit()
+
+    async def test_an_absence_marks_only_the_childs_own_trips(self) -> None:
+        records = await self.service.report_student_absence(
+            self.world.parent_a,
+            self.world.student_a,
+            attendance_date=self.world.today,
+            uow=self.uow(),
+        )
+        self.assertEqual({r.trip_id for r in records}, {self.world.trip_a, self.world.trip_b})
+        self.assertTrue(all(r.status == "absent" for r in records))
+        seen = await self.service.get_trip_attendance(self.a, self.world.trip_a, uow=self.uow())
+        self.assertEqual([r.student_id for r in seen], [self.world.student_a])
+
+    async def test_an_absence_cannot_undo_a_child_already_on_the_bus(self) -> None:
+        from raad.core.errors.exceptions import ConflictError
+
+        await self._mark(self.world.trip_a, self.world.student_a, "present")
+        with self.assertRaises(ConflictError):
+            await self.service.report_student_absence(
+                self.world.parent_a,
+                self.world.student_a,
+                attendance_date=self.world.today,
+                uow=self.uow(),
+            )
+        seen = await self.service.get_trip_attendance(self.a, self.world.trip_a, uow=self.uow())
+        self.assertEqual([r.status for r in seen], ["present"])
+
+    async def test_an_absence_needs_a_trip_that_is_the_childs_own(self) -> None:
+        with self.assertRaises(NotFoundError):
+            await self.service.report_student_absence(
+                self.world.parent_a,
+                self.world.student_a,
+                trip_id=self.world.ids.new_id(),
+                attendance_date=self.world.today,
+                uow=self.uow(),
+            )
+        with self.assertRaises(ValidationError):
+            await self.service.report_student_absence(
+                self.world.parent_a,
+                self.world.student_a,
+                attendance_date=self.world.today + timedelta(days=30),
+                uow=self.uow(),
+            )
+
+    async def test_a_parent_reading_a_trip_sees_only_their_own_children(self) -> None:
+        await self._mark(self.world.trip_a, self.world.student_b, "present")
+        await self._mark(self.world.trip_a, self.world.student_a, "present")
+        seen = await self.service.get_trip_attendance(
+            self.world.parent_a, self.world.trip_a, uow=self.uow()
+        )
+        self.assertEqual([r.student_id for r in seen], [self.world.student_a])
 
     async def test_a_cancelled_trip_carries_its_reason(self) -> None:
         async with self.uow() as uow:

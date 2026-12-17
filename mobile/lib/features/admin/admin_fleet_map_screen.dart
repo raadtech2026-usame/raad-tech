@@ -914,75 +914,6 @@ class _VehicleActionSheetState extends ConsumerState<_VehicleActionSheet> {
       _resolvedDevice?.id ??
       widget.details?.deviceId;
 
-  Future<void> _showLinkDeviceDialog(Strings s) async {
-    final devices = await ref.read(adminDevicesProvider.future);
-    if (!mounted) return;
-
-    if (devices.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.adminNoDeviceAttached)),
-      );
-      return;
-    }
-
-    String? selectedId = devices.first.id;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(s.adminLinkDevice),
-          content: DropdownButtonFormField<String>(
-            initialValue: selectedId,
-            items: [
-              for (final d in devices)
-                DropdownMenuItem(
-                  value: d.id,
-                  child: Text(
-                    '${s.adminTerminalId}: ${d.terminalId} (${d.model ?? 'MDVR'})',
-                  ),
-                ),
-            ],
-            onChanged: (val) {
-              setDialogState(() => selectedId = val);
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.cancel),
-            ),
-            FilledButton(
-              onPressed: selectedId == null
-                  ? null
-                  : () async {
-                      Navigator.pop(ctx);
-                      try {
-                        await ref
-                            .read(adminRepositoryProvider)
-                            .assignDevice(selectedId!, widget.vehicle.vehicleId);
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(s.adminDeviceLinkedSuccess)),
-                        );
-                        _loadDevice();
-                        ref.invalidate(adminFleetOnlineProvider);
-                        ref.invalidate(adminVehiclesListProvider);
-                      } catch (e) {
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('${s.somethingWrong}: $e')),
-                        );
-                      }
-                    },
-              child: Text(s.adminLinkDevice),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _openMultiCameraScreen(Strings s) {
     final devId = _effectiveDeviceId;
     if (devId == null || devId.isEmpty) {
@@ -1229,11 +1160,8 @@ class _VehicleActionSheetState extends ConsumerState<_VehicleActionSheet> {
                       ),
                     ),
                   ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.link_rounded, size: 18),
-                    label: Text(s.adminLinkDevice),
-                    onPressed: () => _showLinkDeviceDialog(s),
-                  ),
+                  // Linking a device is RAAD staff's job: an Org Admin holds no
+                  // `fleet_device.devices.assign` (ADR-0018), so the button would only ever 403.
                 ],
               ),
             ),

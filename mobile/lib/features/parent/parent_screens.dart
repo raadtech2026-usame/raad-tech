@@ -251,7 +251,7 @@ class _BusCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Marka aad maqnaansho diiwaangeliso, darwalka baska waxaa si toos ah loogu sheegi doonaa inuu dhaafo joogsiga ilmahaaga maanta oo uusan soo marin xaafadda.',
+                    s.absenceExplain,
                     style: TextStyle(fontSize: 13, color: context.muted),
                   ),
                   const SizedBox(height: 16),
@@ -259,7 +259,7 @@ class _BusCard extends ConsumerWidget {
                     controller: reasonController,
                     decoration: InputDecoration(
                       labelText: s.absenceReasonHint,
-                      hintText: 'Tusaale: Xanuun, Fasax qoys, iwm.',
+                      hintText: s.absenceReasonExample,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -274,7 +274,7 @@ class _BusCard extends ConsumerWidget {
                           onPressed: isSubmitting
                               ? null
                               : () => Navigator.of(context).pop(),
-                          child: const Text('Ka noqo'),
+                          child: Text(s.cancel),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -294,7 +294,7 @@ class _BusCard extends ConsumerWidget {
                                         .reportStudentAbsence(
                                           child.studentId,
                                           notes: note.isEmpty
-                                              ? 'Waalidka: Yaa la soo marin maanta'
+                                              ? s.absenceDefaultNote
                                               : note,
                                         );
                                     if (context.mounted) {
@@ -311,7 +311,7 @@ class _BusCard extends ConsumerWidget {
                                     if (context.mounted) {
                                       showNotice(
                                         context,
-                                        'Khalad ayaa dhacay: $e',
+                                        errorMessage(e, s),
                                         isError: true,
                                       );
                                     }
@@ -326,7 +326,7 @@ class _BusCard extends ConsumerWidget {
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Text('Xaqiiji Maqnaanshaha'),
+                              : Text(s.absenceConfirm),
                         ),
                       ),
                     ],
@@ -443,8 +443,11 @@ class _ParentFinanceQuickCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final finance = ref.watch(parentInvoicesProvider).valueOrNull;
+    final s = ref.watch(stringsProvider);
     final hasBalance = finance?.hasOutstanding == true;
     final balance = finance?.balanceDue ?? '0.00';
+    // "All paid" is only true when there was something to pay.
+    final hasBills = finance != null && finance.invoices.isNotEmpty;
 
     return SectionCard(
       onTap: onTap,
@@ -458,8 +461,14 @@ class _ParentFinanceQuickCard extends ConsumerWidget {
             child: Icon(
               hasBalance
                   ? Icons.account_balance_wallet_rounded
-                  : Icons.check_circle_rounded,
-              color: hasBalance ? RaadColors.amber : RaadColors.green,
+                  : hasBills
+                      ? Icons.check_circle_rounded
+                      : Icons.receipt_long_outlined,
+              color: hasBalance
+                  ? RaadColors.amber
+                  : hasBills
+                      ? RaadColors.green
+                      : context.muted,
               size: 20,
             ),
           ),
@@ -468,17 +477,23 @@ class _ParentFinanceQuickCard extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Biilasha & Lacagaha Bisha',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                Text(
+                  s.financeCardTitle,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 Text(
                   hasBalance
-                      ? 'Lacag dhiman: \$$balance'
-                      : 'Dhammaan biilasha waa la bixiyay',
+                      ? s.financeBalanceDue(balance)
+                      : hasBills
+                          ? s.financeAllPaid
+                          : s.financeNoBillsYet,
                   style: TextStyle(
                     fontSize: 12,
-                    color: hasBalance ? RaadColors.red : RaadColors.green,
+                    color: hasBalance
+                        ? RaadColors.red
+                        : hasBills
+                            ? RaadColors.green
+                            : context.muted,
                   ),
                 ),
               ],

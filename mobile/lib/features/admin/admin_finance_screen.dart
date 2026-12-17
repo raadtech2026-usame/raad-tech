@@ -803,6 +803,8 @@ class _RecordParentPaymentSheetState
     super.dispose();
   }
 
+  final String _idempotencyKey = AdminRepository.newIdempotencyKey();
+
   Future<void> _submit() async {
     final s = ref.read(stringsProvider);
     if (_selectedInvoiceId == null || _selectedInvoiceId!.isEmpty) {
@@ -823,6 +825,7 @@ class _RecordParentPaymentSheetState
             method: _paymentMethod,
             reference: _referenceController.text.trim(),
             notes: _notesController.text.trim(),
+            idempotencyKey: _idempotencyKey,
           );
       if (mounted) {
         showNotice(context,
@@ -1029,6 +1032,8 @@ class _BulkBusPaymentSheetState extends ConsumerState<_BulkBusPaymentSheet> {
     super.dispose();
   }
 
+  final String _idempotencyKey = AdminRepository.newIdempotencyKey();
+
   Future<void> _submit() async {
     final s = ref.read(stringsProvider);
     setState(() => _submitting = true);
@@ -1044,6 +1049,7 @@ class _BulkBusPaymentSheetState extends ConsumerState<_BulkBusPaymentSheet> {
             notes: _notesController.text.trim().isEmpty
                 ? null
                 : _notesController.text.trim(),
+            idempotencyKey: _idempotencyKey,
           );
       if (!mounted) return;
       final paidCount = result['paid_count'] ?? widget.payableInvoices.length;

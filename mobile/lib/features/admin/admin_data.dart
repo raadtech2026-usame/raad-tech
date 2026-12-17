@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/auth_state.dart';
@@ -694,6 +696,14 @@ class AdminStaff {
 
   bool get isActive => status == 'active';
 
+  factory AdminStaff.fromStaffJson(Map<String, dynamic> json) => AdminStaff(
+    id: json['id'] as String,
+    fullName: json['full_name'] as String? ?? '',
+    phone: json['phone'] as String? ?? '',
+    role: json['is_driver'] == true ? 'driver' : (json['role_name'] as String? ?? 'staff'),
+    status: json['status'] as String? ?? 'active',
+  );
+
   factory AdminStaff.fromJson(Map<String, dynamic> json) => AdminStaff(
     id: json['id'] as String,
     fullName: json['full_name'] as String? ?? '',
@@ -1070,7 +1080,7 @@ class AdminRepository {
   Future<List<AdminTripItem>> listTrips({String? status, String? search}) async {
     final statusFilter = status != null && status != 'all' ? '&filter[status]=$status' : '';
     final searchFilter = search != null && search.isNotEmpty ? '&search=$search' : '';
-    final json = await _client.get('/trips?page=1&page_size=100$statusFilter$searchFilter');
+    final json = await _client.get('/trips?page=1&page_size=100&sort=-scheduled_date$statusFilter$searchFilter');
     return _list(json['data']).map(AdminTripItem.fromJson).toList();
   }
 
@@ -1205,19 +1215,32 @@ class AdminRepository {
     return (base != null && base.isNotEmpty) ? base : null;
   }
 
+  /// A fresh key for one payment form. Sent with every attempt of that form, so a tap that is
+  /// repeated or a request that is retried records the money once, never twice.
+  static String newIdempotencyKey() {
+    final r = math.Random.secure();
+    return List.generate(32, (_) => r.nextInt(16).toRadixString(16)).join();
+  }
+
+  /// Today in Mogadishu (UTC+3, no daylight saving), not the phone's own clock: a payment taken
+  /// at 23:30 there belongs to that day, and a phone set to another zone must not move it.
+  static String mogadishuToday() => isoDate(DateTime.now().toUtc().add(const Duration(hours: 3)));
+
   Future<void> recordParentPayment({
     required String invoiceId,
     required double amount,
     required String method,
     String? reference,
     String? notes,
+    String? idempotencyKey,
   }) async {
     final effectiveNotes = _buildPaymentNotes(method, notes);
     final body = {
       'amount': amount.toStringAsFixed(2),
       'currency': 'USD',
       'method': _mapPaymentMethod(method),
-      'received_on': isoDate(DateTime.now()),
+      'received_on': mogadishuToday(),
+      'idempotency_key': idempotencyKey ?? newIdempotencyKey(),
       if (reference != null && reference.trim().isNotEmpty)
         'reference': reference.trim(),
       if (effectiveNotes != null) 'notes': effectiveNotes,
@@ -1234,12 +1257,15 @@ class AdminRepository {
     String? period,
     String? reference,
     String? notes,
+    String? idempotencyKey,
   }) async {
     final effectiveNotes = _buildPaymentNotes(method, notes);
+    // The server caps this key at 36 characters.
     final body = {
       'vehicle_id': vehicleId,
       'method': _mapPaymentMethod(method),
-      'received_on': isoDate(DateTime.now()),
+      'received_on': mogadishuToday(),
+      'idempotency_key': idempotencyKey ?? newIdempotencyKey(),
       if (period != null && period.trim().isNotEmpty) 'period': period.trim(),
       if (reference != null && reference.trim().isNotEmpty)
         'reference': reference.trim(),
@@ -1262,7 +1288,7 @@ class AdminRepository {
       'amount': amount.toStringAsFixed(2),
       'currency': 'USD',
       'method': method,
-      'received_on': isoDate(DateTime.now()),
+      'received_on': mogadishuToday(),
       if (reference != null && reference.isNotEmpty) 'reference': reference,
       if (notes != null && notes.isNotEmpty) 'notes': notes,
     };
@@ -1299,10 +1325,12 @@ class AdminRepository {
 
   // --- Staff & Bus Crew -----------------------------------------------------
 
+  /// Everyone who works on the buses (drivers and crew), from `/transport-staff`. The id is the
+  /// staff id, which is what a bus assignment takes.
   Future<List<AdminStaff>> staffList() async {
     try {
-      final json = await _client.get('/drivers?page=1&page_size=100');
-      return _list(json['data']).map(AdminStaff.fromJson).toList();
+      final json = await _client.get('/transport-staff?page=1&page_size=100&filter[status]=active');
+      return _list(json['data']).map(AdminStaff.fromStaffJson).toList();
     } catch (_) {
       return const [];
     }
@@ -1328,12 +1356,13 @@ class AdminRepository {
     required String driverId,
     String? attendantId,
   }) async {
-    final body = {
-      'vehicle_id': vehicleId,
-      'driver_id': driverId,
-      if (attendantId != null && attendantId.isNotEmpty) 'attendant_id': attendantId,
-    };
-    await _client.post('/vehicles/$vehicleId/crew', body: body);
+    // One permanent assignment per person (ADR-0050); `driverId`/`attendantId` are staff ids.
+    for (final staffId in [driverId, if (attendantId != null && attendantId.isNotEmpty) attendantId]) {
+      await _client.post(
+        '/staff-assignments',
+        body: {'staff_id': staffId, 'vehicle_id': vehicleId, 'kind': 'permanent'},
+      );
+    }
   }
 
   Future<AdminAttendanceReport> attendanceReport({

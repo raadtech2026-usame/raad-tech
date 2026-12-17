@@ -169,7 +169,7 @@ class _StaffCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings(Localizations.localeOf(context).languageCode == 'so');
     final isDriver = member.role.toLowerCase() == 'driver';
-    final roleName = isDriver ? s.adminStaffRoleDriver : s.adminStaffRoleAttendant;
+    final roleName = isDriver ? s.adminStaffRoleDriver : member.role;
     final roleColor = isDriver ? Colors.blue : Colors.purple;
 
     return Card(
@@ -364,7 +364,6 @@ class _AddStaffSheetState extends ConsumerState<_AddStaffSheet> {
               ),
               items: [
                 DropdownMenuItem(value: 'driver', child: Text(s.adminStaffRoleDriver)),
-                DropdownMenuItem(value: 'attendant', child: Text(s.adminStaffRoleAttendant)),
               ],
               onChanged: (val) => setState(() => _role = val ?? 'driver'),
             ),

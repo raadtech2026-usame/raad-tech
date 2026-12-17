@@ -34,6 +34,7 @@ class _AdminTripsScreenState extends ConsumerState<AdminTripsScreen> {
 
   Future<void> _startTrip(String tripId) async {
     final s = ref.read(stringsProvider);
+    if (!await confirm(context, title: s.startTripConfirm, s: s) || !mounted) return;
     try {
       await ref.read(adminRepositoryProvider).startTrip(tripId);
       if (mounted) {
@@ -47,6 +48,7 @@ class _AdminTripsScreenState extends ConsumerState<AdminTripsScreen> {
 
   Future<void> _endTrip(String tripId) async {
     final s = ref.read(stringsProvider);
+    if (!await confirm(context, title: s.endTripConfirm, s: s) || !mounted) return;
     try {
       await ref.read(adminRepositoryProvider).endTrip(tripId);
       if (mounted) {
@@ -199,7 +201,13 @@ class _AdminTripsScreenState extends ConsumerState<AdminTripsScreen> {
                       if (!matches) return false;
                     }
                     return true;
-                  }).toList();
+                  }).toList()
+                    // The trip running now first, then the newest days: never the oldest first.
+                    ..sort((a, b) {
+                      final live = (b.status == 'in_progress' ? 1 : 0) -
+                          (a.status == 'in_progress' ? 1 : 0);
+                      return live != 0 ? live : b.scheduledDate.compareTo(a.scheduledDate);
+                    });
 
                   if (filtered.isEmpty) {
                     return Center(
@@ -335,6 +343,17 @@ class _TripCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(Icons.event_rounded, size: 15, color: context.muted),
+                const SizedBox(width: 6),
+                Text(
+                  '${trip.scheduledDate} · ${s.tripType(trip.tripType)}',
+                  style: TextStyle(fontSize: 13, color: context.muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
             Row(
               children: [
                 Icon(Icons.alt_route_rounded, size: 15, color: context.muted),

@@ -329,6 +329,7 @@ class FakeAdminRepository extends AdminRepository {
     required String method,
     String? reference,
     String? notes,
+    String? idempotencyKey,
   }) async {}
 
   @override
@@ -422,6 +423,7 @@ class FakeAdminRepository extends AdminRepository {
     String? period,
     String? reference,
     String? notes,
+    String? idempotencyKey,
   }) async {
     if (failWith != null) throw failWith!;
     bulkBusPaymentRequests.add({

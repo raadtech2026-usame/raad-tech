@@ -14,10 +14,11 @@ Writes delegate to the services that already own the rule: unavailability to
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from raad.core.errors.exceptions import (
     AuthorizationError,
+    ConflictError,
     NotFoundError,
     RuleViolationError,
     ValidationError,
@@ -62,6 +63,7 @@ from raad.modules.transport_ops.domain.entities import (
     StudentParent,
     Trip,
 )
+from raad.modules.transport_ops.domain.events import student_absence_reported
 from raad.modules.transport_ops.domain.value_objects import (
     DriverRosterActionType,
     DriverRosterChangeId,
@@ -77,6 +79,7 @@ from raad.modules.transport_ops.domain.value_objects import (
     StudentAssignmentStatus,
     StudentId,
     TransportStaffId,
+    TripStatus,
     TripId,
     TripType,
     UserId,
@@ -87,6 +90,9 @@ from raad.modules.transport_ops.domain.value_objects import (
 MAX_TRIP_WINDOW_DAYS = 92
 #: A driver reports days off; anything longer is a conversation with the office.
 MAX_SELF_REPORTED_DAYS = 31
+
+
+_MOGADISHU = timezone(timedelta(hours=3))  # Somalia has no daylight saving
 
 
 @dataclass(frozen=True)
@@ -827,6 +833,9 @@ class SelfServiceApplicationService:
                     raise NotFoundError(f"Trip {trip_id} not found.")
 
             records = await uow.attendances.list_for_trip(trip_id)
+            if principal.role == Role.PARENT:
+                own = {str(l.student_id) for l in await uow.student_parents.list_by_parent(parent.id)}
+                records = [r for r in records if r.student_id in own]
             return [
                 MyAttendanceDTO(
                     id=r.id,
@@ -915,7 +924,8 @@ class SelfServiceApplicationService:
         uow: TransportOpsUnitOfWork,
     ) -> list[MyAttendanceDTO]:
         """Allows a parent to mark their child absent ('Yaa la soo marin') for today's trip(s)."""
-        target_date = attendance_date or self._clock.now().date()
+        # The family lives in Mogadishu: "today" must not flip at 21:00 UTC.
+        target_date = attendance_date or self._clock.now().astimezone(_MOGADISHU).date()
         async with uow:
             parent = await uow.parents.get_by_user_id(UserId(principal.user_id))
             if parent is None or not _is_active_parent(parent):
@@ -932,29 +942,39 @@ class SelfServiceApplicationService:
             assignment = await uow.student_assignments.active_assignment_for_student(
                 StudentId(student_id)
             )
+            if assignment is None:
+                raise ValidationError("This child has no bus yet, so there is no trip to skip.")
 
-            target_trips: list[Trip] = []
+            def _rides(t: Trip) -> bool:
+                if assignment.vehicle_id and str(t.vehicle_id) == str(assignment.vehicle_id):
+                    return True
+                return bool(assignment.route_id and str(t.route_id) == str(assignment.route_id))
+
             if trip_id:
                 trip = await uow.trips.get(TripId(trip_id))
-                if trip is not None:
-                    target_trips.append(trip)
+                # A trip id from the client is only a hint: it must be this child's own bus.
+                if trip is None or not _rides(trip):
+                    raise NotFoundError(f"Trip {trip_id} not found.")
+                candidates = [trip]
             else:
-                day_trips = await uow.trips.list_between(target_date, target_date)
-                for t in day_trips:
-                    if assignment is not None:
-                        if assignment.vehicle_id and str(t.vehicle_id) == str(assignment.vehicle_id):
-                            target_trips.append(t)
-                        elif assignment.route_id and str(t.route_id) == str(assignment.route_id):
-                            target_trips.append(t)
-                if not target_trips and day_trips:
-                    # Fallback to any day trip in organization if student has no route yet
-                    target_trips.extend(
-                        t for t in day_trips if str(t.organization_id) == str(parent.organization_id)
-                    )
+                # Only this child's own bus. Never "every trip in the organization".
+                candidates = [t for t in await uow.trips.list_between(target_date, target_date) if _rides(t)]
+            target_trips = [
+                t
+                for t in candidates
+                if t.status in (TripStatus.SCHEDULED, TripStatus.IN_PROGRESS, TripStatus.INTERRUPTED)
+            ]
+            if not target_trips:
+                raise ValidationError("There is no trip left today for this child.")
 
             absence_notes = notes or "Waalidka ayaa xaqiijiyay maqnaansho (Yaa la soo marin)"
             results: list[MyAttendanceDTO] = []
             for t in target_trips:
+                existing = await uow.attendances.get_for_trip_student(
+                    str(t.id), str(student.id), target_date
+                )
+                if existing is not None and existing.status == "present":
+                    raise ConflictError("Your child is already marked as on the bus.")
                 rec = await uow.attendances.record_attendance(
                     id=UlidGenerator().new_id(),
                     organization_id=str(parent.organization_id),
@@ -967,6 +987,19 @@ class SelfServiceApplicationService:
                     marked_by_user_id=principal.user_id,
                     marked_at=self._clock.now(),
                     notes=absence_notes,
+                )
+                uow.record_events(
+                    [
+                        student_absence_reported(
+                            trip_id=str(t.id),
+                            organization_id=str(parent.organization_id),
+                            student_id=str(student.id),
+                            vehicle_id=str(t.vehicle_id) if t.vehicle_id else None,
+                            attendance_date=target_date.isoformat(),
+                            occurred_at=self._clock.now(),
+                            actor_id=principal.user_id,
+                        )
+                    ]
                 )
                 results.append(
                     MyAttendanceDTO(
@@ -983,6 +1016,22 @@ class SelfServiceApplicationService:
                 )
             await uow.commit()
             return results
+
+    async def absence_notice_context(
+        self, trip_id: str, student_id: str, *, uow: TransportOpsUnitOfWork
+    ) -> tuple[Trip | None, str | None, str | None]:
+        """The trip, its driver's login and the child's name, for telling the driver."""
+        async with uow:
+            trip = await uow.trips.get(TripId(trip_id))
+            if trip is None:
+                return None, None, None
+            driver = await uow.drivers.get(trip.driver_id)
+            student = await uow.students.get(StudentId(student_id))
+            return (
+                trip,
+                str(driver.user_id) if driver is not None else None,
+                student.full_name if student is not None else None,
+            )
 
     async def assign_student_stop(
         self,

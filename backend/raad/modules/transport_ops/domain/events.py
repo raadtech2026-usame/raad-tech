@@ -1185,6 +1185,33 @@ def trip_cancelled(
     )
 
 
+def student_absence_reported(
+    *,
+    trip_id: str,
+    organization_id: str,
+    student_id: str,
+    vehicle_id: str | None,
+    attendance_date: str,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    """A parent said their child will not ride this trip. Ids and the date only: the note the
+    parent typed stays on the attendance row and never enters an event."""
+    return _new_event(
+        event_type="StudentAbsenceReported",
+        aggregate_type="Trip",
+        aggregate_id=trip_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "student_id": student_id,
+            "vehicle_id": vehicle_id,
+            "attendance_date": attendance_date,
+            "actor_id": actor_id,
+        },
+    )
+
+
 def route_timetable_entry_saved(
     *,
     entry_id: str,

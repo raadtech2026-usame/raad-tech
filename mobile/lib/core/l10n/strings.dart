@@ -714,6 +714,25 @@ class Strings {
   String get absent => _('Maqan', 'Absent');
   String get markPresent => _('Xaadir', 'Boarded');
   String get markAbsent => _('Maqan', 'Absent');
+  String get absenceExplain => _(
+        'Marka aad tan diiwaangeliso, darawalka waa lagu ogeysiin doonaa inuusan ilmahaaga maanta ka qaadin joogsigiisa.',
+        'Once you save this, the driver is told not to wait for your child at the stop today.',
+      );
+  String get absenceReasonExample => _('Tusaale: Xanuun, fasax qoys', 'For example: illness, family leave');
+  String get absenceDefaultNote => _('Waalidka: ilmaha maanta ma soo koraan', 'Parent: child will not ride today');
+  String get absenceConfirm => _('Xaqiiji maqnaanshaha', 'Confirm absence');
+  String get chooseRoute => _('Fadlan dooro khadka', 'Please choose a route');
+  String get tripCreated => _('Safarka waa la abuuray', 'Trip created');
+  String get financeCardTitle => _('Biilasha & Lacagaha Bisha', 'Bills & monthly payments');
+  String get financeNoBillsYet => _('Wali biil lagu qorin', 'No bills yet');
+  String get financeAllPaid => _('Dhammaan biilasha waa la bixiyay', 'All bills are paid');
+  String financeBalanceDue(String amount) => _('Lacag dhiman: \$$amount', 'Balance due: \$$amount');
+  String get financeStatusTitle => _('Xaaladda Lacagaha', 'Payment status');
+  String get financeSettled => _('Bixiyay', 'Paid');
+  String absentBanner(int n) => _(
+        '$n arday ayaa waalidkood ku yidhi maanta ma soo koraan. Ka bood joogsigooda.',
+        '$n student(s) will not ride today, their parents say. Skip their stops.',
+      );
   String get attendanceStats => _('Xaaladda Xaadirinta', 'Attendance Summary');
   String get attendanceSaved => _('Xaadirinta waa la keydiyay', 'Attendance saved');
   String get assignStudentStop => _('Qoondayso Goobta Ardayga', 'Assign Student Stop');
@@ -748,7 +767,7 @@ class Strings {
 
   // ---- Account security (ADR-0019)
   String get accountSecurity => _('Amniga Akoonka', 'Account Security');
-  String get sessionsTitle => _('Devices-ka Jira', 'Active Devices');
+  String get sessionsTitle => _('Fadhiyada furan', 'Active sessions');
   String get noSessions => _('Ma jiraan sessions firfircoon', 'No active sessions found');
   String get revokeSessionTitle => _('Xir Device-kan?', 'Sign out this device?');
   String get revokeSessionBody => _(

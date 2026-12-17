@@ -847,10 +847,10 @@ class _PassengerAttendanceTile extends StatelessWidget {
                       const SizedBox(width: 5),
                       Text(
                         isPresent
-                            ? s.markPresent
+                            ? s.present
                             : isAbsent
-                                ? 'Maqan (Skip)'
-                                : s.markAbsent,
+                                ? s.absent
+                                : s.markPresent,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -1004,13 +1004,17 @@ class _DriverTripAttendanceScreenState
               .where((p) => attendanceMap[p.studentId]?.isPresent == true)
               .length;
           final totalCount = passengers.length;
-          final absentCount = totalCount - presentCount;
+          // Only a recorded absence counts as one. A child nobody has marked yet is pending,
+          // never "asked not to be picked up".
+          final absentCount = passengers
+              .where((p) => attendanceMap[p.studentId]?.isAbsent == true)
+              .length;
           final rate = totalCount > 0 ? (presentCount / totalCount * 100).toInt() : 0;
 
           final filteredPassengers = passengers.where((p) {
             final isPresent = attendanceMap[p.studentId]?.isPresent == true;
             if (_filter == 'present') return isPresent;
-            if (_filter == 'absent') return !isPresent;
+            if (_filter == 'absent') return attendanceMap[p.studentId]?.isAbsent == true;
             return true;
           }).toList();
 
@@ -1150,7 +1154,7 @@ class _DriverTripAttendanceScreenState
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '$absentCount Arday ayaa la codsaday inaan la soo marin (Maqan)! Ha aadin xaafadahooda.',
+                          s.absentBanner(absentCount),
                           style: const TextStyle(
                             color: RaadColors.red,
                             fontWeight: FontWeight.bold,
@@ -1676,7 +1680,7 @@ class _CreateTripSheetState extends ConsumerState<_CreateTripSheet> {
 
   Future<void> _submit() async {
     if (_selectedRouteId == null || _selectedRouteId!.isEmpty) {
-      showNotice(context, 'Fadlan dooro Route');
+      showNotice(context, ref.read(stringsProvider).chooseRoute);
       return;
     }
     setState(() => _saving = true);
@@ -1689,11 +1693,11 @@ class _CreateTripSheetState extends ConsumerState<_CreateTripSheet> {
       ref.invalidate(driverTripsProvider);
       if (mounted) {
         Navigator.of(context).pop();
-        showNotice(context, 'Safarka si guul leh ayaa loo abuuray');
+        showNotice(context, ref.read(stringsProvider).tripCreated);
       }
     } catch (e) {
       if (mounted) {
-        showNotice(context, 'Khalad ayaa dhacay: $e');
+        showNotice(context, errorMessage(e, ref.read(stringsProvider)), isError: true);
       }
     } finally {
       if (mounted) setState(() => _saving = false);

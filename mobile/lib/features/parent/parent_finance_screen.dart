@@ -182,7 +182,7 @@ class _SummaryOverviewCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Xaaladda Lacagaha',
+                s.financeStatusTitle,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -191,9 +191,15 @@ class _SummaryOverviewCard extends StatelessWidget {
               ),
               StatusChip(
                 label: hasBalance
-                    ? 'Dhiman: \$${summary.balanceDue}'
-                    : 'Bixiyay (Settled)',
-                color: hasBalance ? RaadColors.amber : RaadColors.green,
+                    ? s.financeBalanceDue(summary.balanceDue)
+                    : summary.invoices.isEmpty
+                        ? s.financeNoBillsYet
+                        : s.financeSettled,
+                color: hasBalance
+                    ? RaadColors.amber
+                    : summary.invoices.isEmpty
+                        ? context.muted
+                        : RaadColors.green,
               ),
             ],
           ),
