@@ -236,6 +236,44 @@ class RaadRepository {
 
   Future<void> markRead(String id) => _client.post('/notifications/$id/read');
 
+  // ---- parent: where the child is picked up (ADR-0067)
+  Future<Map<String, dynamic>> studentStopOptions(String studentId) =>
+      _client.get('/me/students/$studentId/stop-options');
+
+  Future<void> chooseStudentStop(
+    String studentId, {
+    String? stopId,
+    String? routeId,
+    double? latitude,
+    double? longitude,
+  }) async {
+    await _client.put(
+      '/me/students/$studentId/stop',
+      body: {
+        if (stopId != null) 'stop_id': stopId,
+        if (routeId != null) 'route_id': routeId,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+      },
+    );
+  }
+
+  // ---- driver: plan several days at once (ADR-0067)
+  /// `{created: [...], skipped: [{date, trip_type, reason}]}`
+  Future<Map<String, dynamic>> planDriverWeek({
+    required String routeId,
+    required List<DateTime> days,
+    required List<String> tripTypes,
+  }) =>
+      _client.post(
+        '/me/trips/plan',
+        body: {
+          'route_id': routeId,
+          'days': [for (final d in days) isoDate(d)],
+          'trip_types': tripTypes,
+        },
+      );
+
   // ---- parent self-service absence & finance
   Future<void> reportStudentAbsence(
     String studentId, {

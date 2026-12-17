@@ -714,6 +714,22 @@ class Strings {
   String get absent => _('Maqan', 'Absent');
   String get markPresent => _('Xaadir', 'Boarded');
   String get markAbsent => _('Maqan', 'Absent');
+  String get chooseStopTitle => _('Joogsiga ilmaha', 'Pickup stop');
+  String get chooseStopHint => _(
+        'Dooro meel ka mid ah kuwa baska maraya, ama u isticmaal goobtaada hadda. Darawalka waa la ogeysiinayaa.',
+        'Pick one of the bus stops, or use where you are now. The driver is told.',
+      );
+  String get useMyLocation => _('Isticmaal goobtayda hadda', 'Use my location');
+  String get useMyLocationConfirm => _('Goobtaada hadda ma ka dhigaa joogsiga ilmaha?', 'Make where you are now the pickup stop?');
+  String get stopSaved => _('Joogsiga waa la keydiyay', 'Pickup stop saved');
+  String get changeStop => _('Beddel joogsiga', 'Change stop');
+  String get planWeek => _('Jadwal usbuuc', 'Plan the week');
+  String get planWeekHint => _('Dooro maalmaha iyo waqtiyada, hal mar ayaa loo sameynayaa.', 'Pick the days and runs; they are all planned at once.');
+  String get planCreate => _('Samee safarada', 'Create trips');
+  String planResult(int made, int skipped) => _(
+        '$made safar ayaa la sameeyay, $skipped waa laga booday.',
+        '$made trips created, $skipped skipped.',
+      );
   String get absenceExplain => _(
         'Marka aad tan diiwaangeliso, darawalka waa lagu ogeysiin doonaa inuusan ilmahaaga maanta ka qaadin joogsigiisa.',
         'Once you save this, the driver is told not to wait for your child at the stop today.',

@@ -10,6 +10,7 @@ import '../../shared/widgets.dart';
 import '../common/notifications_screen.dart';
 import '../common/profile_screen.dart';
 import '../parent/parent_screens.dart' show TripTile;
+import 'driver_plan_week.dart';
 import 'driver_self_service.dart';
 import 'driver_students_screen.dart';
 
@@ -126,6 +127,11 @@ class DriverTodayScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(s.navToday),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_calendar_rounded),
+            tooltip: s.planWeek,
+            onPressed: () => showPlanWeekSheet(context),
+          ),
           IconButton(
             icon: const Icon(Icons.add_circle_outline_rounded),
             tooltip: 'Abuur Safar',

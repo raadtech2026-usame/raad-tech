@@ -10,6 +10,7 @@ import '../common/notifications_screen.dart';
 import '../common/profile_screen.dart';
 import '../video/video_providers.dart';
 import '../video/video_watch_screen.dart';
+import 'choose_stop_sheet.dart';
 import 'live_tracking_screen.dart';
 import 'parent_finance_screen.dart';
 
@@ -354,6 +355,19 @@ class _BusCard extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(s.noAssignment),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final saved = await showChooseStopSheet(
+                  context,
+                  studentId: child.studentId,
+                  childName: child.fullName,
+                );
+                if (saved) ref.invalidate(myTransportProvider);
+              },
+              icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+              label: Text(s.chooseStopTitle),
+            ),
           ],
         ),
       );
@@ -406,7 +420,20 @@ class _BusCard extends ConsumerWidget {
               label: s.dropoffStop,
               value: child.dropoffStop!.name,
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: () async {
+              final saved = await showChooseStopSheet(
+                context,
+                studentId: child.studentId,
+                childName: child.fullName,
+              );
+              if (saved) ref.invalidate(myTransportProvider);
+            },
+            icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+            label: Text(s.changeStop),
+          ),
+          const SizedBox(height: 8),
           if (vehicle != null && child.isOnTrip)
             FilledButton.icon(
               onPressed: () => Navigator.of(context).push(
