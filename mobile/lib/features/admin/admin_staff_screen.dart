@@ -171,13 +171,13 @@ class _AdminStaffScreenState extends ConsumerState<AdminStaffScreen> {
   }
 }
 
-class _StaffCard extends StatelessWidget {
+class _StaffCard extends ConsumerWidget {
   final AdminStaff member;
   const _StaffCard({required this.member});
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings(Localizations.localeOf(context).languageCode == 'so');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     final isDriver = member.role.toLowerCase() == 'driver';
     final roleName = isDriver ? s.adminStaffRoleDriver : member.role;
     final roleColor = isDriver ? Colors.blue : Colors.purple;

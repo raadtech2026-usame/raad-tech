@@ -264,7 +264,7 @@ class _AdminTripsScreenState extends ConsumerState<AdminTripsScreen> {
   }
 }
 
-class _TripCard extends StatelessWidget {
+class _TripCard extends ConsumerWidget {
   final AdminTripItem trip;
   final VoidCallback onStart;
   final VoidCallback onEnd;
@@ -302,14 +302,13 @@ class _TripCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings(Localizations.localeOf(context).languageCode == 'so');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     final color = _statusColor(trip.status);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      elevation: 0.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -321,7 +320,7 @@ class _TripCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    trip.vehiclePlate ?? 'Bas taargo la\'aan',
+                    trip.vehiclePlate ?? s.noPlate,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
@@ -360,7 +359,7 @@ class _TripCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Khadka: ${trip.routeName ?? "Aan la cayimin"}',
+                    '${s.route}: ${trip.routeName ?? s.notSet}',
                     style: TextStyle(fontSize: 13, color: context.muted),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -374,7 +373,7 @@ class _TripCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Darawalka: ${trip.driverName ?? "Aan la qoondeen"}',
+                    '${s.driver}: ${trip.driverName ?? s.notAssigned}',
                     style: TextStyle(fontSize: 13, color: context.muted),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -388,7 +387,7 @@ class _TripCard extends StatelessWidget {
                   Icon(Icons.schedule_rounded, size: 15, color: context.muted),
                   const SizedBox(width: 6),
                   Text(
-                    'Bixitaanka: ${trip.plannedDeparture}',
+                    '${s.departure}: ${trip.plannedDeparture}',
                     style: TextStyle(fontSize: 12, color: context.muted),
                   ),
                 ],
@@ -426,6 +425,7 @@ class _TripCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

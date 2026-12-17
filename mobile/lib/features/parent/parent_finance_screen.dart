@@ -149,13 +149,13 @@ class ParentFinanceScreen extends ConsumerWidget {
   }
 }
 
-class _SummaryOverviewCard extends StatelessWidget {
+class _SummaryOverviewCard extends ConsumerWidget {
   final ParentFinanceSummary summary;
   const _SummaryOverviewCard({required this.summary});
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings(Localizations.localeOf(context).languageCode == 'so');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     final hasBalance = summary.hasOutstanding;
     final balanceVal = double.tryParse(summary.balanceDue) ?? 0.0;
 

@@ -811,7 +811,7 @@ class _TripPassengersAttendanceSectionState
   }
 }
 
-class _PassengerAttendanceTile extends StatelessWidget {
+class _PassengerAttendanceTile extends ConsumerWidget {
   final Passenger passenger;
   final AttendanceRecord? record;
   final bool isPending;
@@ -825,8 +825,8 @@ class _PassengerAttendanceTile extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings(Localizations.localeOf(context).languageCode == 'so');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     final isPresent = record?.isPresent == true;
     final isAbsent = record?.isAbsent == true || record?.status == 'absent';
 

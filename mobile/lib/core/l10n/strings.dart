@@ -717,6 +717,15 @@ class Strings {
   String get welcomeBack => _('Soo dhawoow', 'Welcome back');
   String get signInToContinue => _('Gal si aad u sii wadato', 'Sign in to continue');
   String get loginTagline => _('KU SOCO • AMAAN • DHEXDA', 'TRACK • SAFE • CONNECTED');
+  String collectedOfBilled(int paid, int total) =>
+      _('$paid ka mid ah $total qaansheeg waa la bixiyay', '$paid of $total invoices paid');
+  String invoicesCount(int n) => _('$n qaansheeg', '$n invoice${n == 1 ? '' : 's'}');
+  String overdueCount(int n) => _('$n dib u dhacay', '$n overdue');
+  String get driver => _('Darawalka', 'Driver');
+  String get noPlate => _('Bas aan taargo lahayn', 'Bus without a plate');
+  String get notSet => _('Aan la cayimin', 'Not set');
+  String get notAssigned => _('Aan la qoondeyn', 'Not assigned');
+  String get departure => _('Bixitaanka', 'Departure');
   String get newTrip => _('Abuur safar', 'New trip');
   String get busStudents => _('Ardayda baska', 'Bus students');
   String tripsTodayCount(int n) => _('$n safar maanta', '$n trip${n == 1 ? '' : 's'} today');

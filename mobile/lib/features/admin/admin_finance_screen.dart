@@ -108,16 +108,7 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(s.adminFinanceOverviewTitle),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.sms_outlined),
-            tooltip: s.noticesTitle,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const AdminPaymentNoticesScreen()),
-            ),
-          ),
-          ...adminTopActions(context, ref, onRefresh: _refresh),
-        ],
+        actions: adminTopActions(context, ref, onRefresh: _refresh),
       ),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add_card_rounded),
@@ -186,6 +177,34 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            SectionCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AdminPaymentNoticesScreen()),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: RaadColors.blue.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.sms_outlined, color: RaadColors.blue, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      s.noticesTitle,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: context.muted),
+                ],
+              ),
+            ),
             const SizedBox(height: 20),
 
             // Invoices Section Header
@@ -208,13 +227,14 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .outlineVariant
-                      .withValues(alpha: 0.5),
-                ),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF1E63FF).withValues(alpha: 0.08),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
@@ -448,15 +468,73 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
   }
 }
 
-class _FinanceKpis extends StatelessWidget {
+class _FinanceKpis extends ConsumerWidget {
   final AdminFinanceSummary summary;
   const _FinanceKpis({required this.summary});
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings(Localizations.localeOf(context).languageCode == 'so');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
+    final billed = double.tryParse('${summary.billedAmount}') ?? 0;
+    final collected = double.tryParse('${summary.collectedAmount}') ?? 0;
+    final share = billed <= 0 ? 0.0 : (collected / billed).clamp(0.0, 1.0);
     return Column(
       children: [
+        // The one number a school looks at first: how much of what it billed has come in.
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF2F74FF), Color(0xFF123C9E)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF1E63FF).withValues(alpha: 0.28),
+                blurRadius: 22,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.adminTotalCollected,
+                style: const TextStyle(color: Color(0xFFD6E2FF), fontSize: 13),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '\$${summary.collectedAmount}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 34,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -1,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: share,
+                  minHeight: 8,
+                  backgroundColor: Colors.white.withValues(alpha: 0.2),
+                  valueColor: const AlwaysStoppedAnimation(RaadColors.green),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                s.collectedOfBilled(summary.paidInvoiceCount, summary.invoiceCount),
+                style: const TextStyle(color: Color(0xFFD6E2FF), fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
@@ -464,30 +542,21 @@ class _FinanceKpis extends StatelessWidget {
                 title: s.adminTotalBilled,
                 amount: '\$${summary.billedAmount}',
                 icon: Icons.account_balance_wallet_outlined,
-                color: Colors.blueAccent,
-                countLabel: '${summary.invoiceCount} qaansheeg',
+                color: RaadColors.blue,
+                countLabel: s.invoicesCount(summary.invoiceCount),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: _KpiBox(
-                title: s.adminTotalCollected,
-                amount: '\$${summary.collectedAmount}',
-                icon: Icons.check_circle_outline_rounded,
-                color: RaadColors.green,
-                countLabel: '${summary.paidInvoiceCount} bixiyay',
+                title: s.adminTotalOutstanding,
+                amount: '\$${summary.outstandingAmount}',
+                icon: Icons.pending_actions_rounded,
+                color: RaadColors.amber,
+                countLabel: s.overdueCount(summary.overdueInvoiceCount),
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 10),
-        _KpiBox(
-          title: s.adminTotalOutstanding,
-          amount: '\$${summary.outstandingAmount}',
-          icon: Icons.pending_actions_rounded,
-          color: RaadColors.amber,
-          countLabel: '${summary.overdueInvoiceCount} dib u dhacay',
-          isWide: true,
         ),
       ],
     );
@@ -500,7 +569,6 @@ class _KpiBox extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String countLabel;
-  final bool isWide;
 
   const _KpiBox({
     required this.title,
@@ -508,7 +576,6 @@ class _KpiBox extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.countLabel,
-    this.isWide = false,
   });
 
   @override
@@ -586,7 +653,7 @@ class _StatPill extends StatelessWidget {
   }
 }
 
-class _ParentInvoiceCard extends StatelessWidget {
+class _ParentInvoiceCard extends ConsumerWidget {
   final AdminParentInvoice invoice;
   final VoidCallback onRecordPayment;
 
@@ -610,8 +677,8 @@ class _ParentInvoiceCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings(Localizations.localeOf(context).languageCode == 'so');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     final color = _statusColor(invoice);
     final isSettled = invoice.isPaid || double.tryParse(invoice.balanceDue) == 0;
 
