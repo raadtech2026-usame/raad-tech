@@ -29,6 +29,10 @@ export function RouteGuard({
   const principal = useAuthStore((s) => s.principal);
   const location = useLocation();
 
+  if (status === "restoring") {
+    return null;
+  }
+
   if (status !== "authenticated" || !principal) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }

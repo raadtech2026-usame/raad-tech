@@ -74,6 +74,20 @@ class AuthController extends StateNotifier<AuthState> {
         state = const AuthUnauthenticated();
         return;
       }
+      // Signed out only when the server REFUSED the token (revoked, expired, bad). A busy or
+      // failing server (5xx, 429) is not a reason to make someone type their password again: keep
+      // the token and let them in on the saved session; the next request renews it.
+      final refused = e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 403;
+      if (!refused) {
+        final cached = await _tokenStorage.readSession();
+        if (cached != null) {
+          _apiClient.setAccessToken(cached.accessToken);
+          state = AuthAuthenticated(cached);
+          return;
+        }
+        state = const AuthUnauthenticated();
+        return;
+      }
       await _tokenStorage.clear();
       state = const AuthUnauthenticated();
     } catch (e) {
@@ -108,7 +122,9 @@ class AuthController extends StateNotifier<AuthState> {
       await _applySession(session);
       return true;
     } on ApiException catch (e) {
-      if (e.isNetwork) return false;
+      // Only a refusal ends the session; a server hiccup does not.
+      final refused = e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 403;
+      if (!refused) return false;
       await _signOutLocally(sessionExpired: true);
       return false;
     } catch (_) {

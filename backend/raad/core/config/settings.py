@@ -112,7 +112,7 @@ class AuthSettings(BaseModel):
     jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     access_token_ttl_seconds: int = 900
-    refresh_token_ttl_seconds: int = 1_209_600
+    refresh_token_ttl_seconds: int = 31_536_000  # 365 days, renewed on every use (ADR-0069)
     password_policy: PasswordPolicySettings = PasswordPolicySettings()
     lockout: LockoutSettings = LockoutSettings()
     rate_limit: RateLimitSettings = RateLimitSettings()
