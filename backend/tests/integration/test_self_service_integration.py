@@ -517,6 +517,20 @@ class SelfServiceIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(after["current_stop_id"], self.world.stop_ids[1])
 
+    async def test_the_route_map_never_carries_another_familys_stop(self) -> None:
+        made = await self.service.choose_my_student_stop(
+            self.world.parent_a, self.world.student_a, latitude=2.05, longitude=45.31, uow=self.uow()
+        )
+        mine = await self.service.my_student_route_stops(
+            self.world.parent_a, self.world.student_a, uow=self.uow()
+        )
+        self.assertEqual([s["id"] for s in mine if s["is_mine"]], [made["stop_id"]])
+        theirs = await self.service.my_student_route_stops(
+            self.world.parent_b, self.world.student_b, uow=self.uow()
+        )
+        self.assertNotIn(made["stop_id"], [s["id"] for s in theirs])
+        self.assertEqual(len([s for s in theirs if s["is_mine"]]), 1)
+
     async def test_a_private_stop_is_never_offered_to_another_family(self) -> None:
         made = await self.service.choose_my_student_stop(
             self.world.parent_a,

@@ -305,6 +305,11 @@ ALLOWED_UNDOCUMENTED_EXTRAS: list[tuple[str, str, str]] = [
         "/api/v1/me/students/{student_id}/stop",
         "ADR-0067 - a parent chooses their own child's pickup stop",
     ),
+    (
+        "GET",
+        "/api/v1/me/students/{student_id}/route-stops",
+        "ADR-0067 - where a parent's own child's bus passes, shared stops only",
+    ),
     ("POST", "/api/v1/me/trips/plan", "ADR-0067 - a driver plans several days in one go"),
     # /drivers has no corresponding row in API Contracts §4.3 at all (only Trip-level
     # PATCH /trips/{id}/driver is documented) — built anyway on Database Design §6.1's

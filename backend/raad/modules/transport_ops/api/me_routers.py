@@ -539,6 +539,20 @@ async def my_student_stop_options(
     return await service.my_student_stop_options(principal, student_id, uow=uow)
 
 
+@me_transport_router.get(
+    "/students/{student_id}/route-stops",
+    summary="Where the caller's own child's bus passes (parent)",
+    description="Shared stops with coordinates, plus the child's own pickup. Never another family's.",
+)
+async def my_student_route_stops(
+    student_id: str,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> list[dict]:
+    return await service.my_student_route_stops(principal, student_id, uow=uow)
+
+
 @me_transport_router.put(
     "/students/{student_id}/stop",
     summary="Choose where the caller's own child is picked up (parent)",

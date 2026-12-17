@@ -1176,6 +1176,33 @@ class SelfServiceApplicationService:
                 ]
             return options
 
+    async def my_student_route_stops(
+        self, principal: Principal, student_id: str, *, uow: TransportOpsUnitOfWork
+    ) -> list[dict[str, Any]]:
+        """Where the child's bus passes, for the parent's map: the route's shared stops plus the
+        child's own pickup point. Another family's home stop is never included (ADR-0067 §4)."""
+        async with uow:
+            _, student = await self._own_child(uow, principal, student_id)
+            assignment = await uow.student_assignments.active_assignment_for_student(student.id)
+            if assignment is None or assignment.route_id is None:
+                return []
+            route = await uow.routes.get(assignment.route_id)
+            if route is None:
+                return []
+            own = str(assignment.pickup_stop_id) if assignment.pickup_stop_id else None
+            return [
+                {
+                    "id": str(s.id),
+                    "name": s.name,
+                    "sequence_no": s.sequence_no,
+                    "latitude": s.latitude,
+                    "longitude": s.longitude,
+                    "is_mine": str(s.id) == own,
+                }
+                for s in sorted(route.stops, key=lambda x: x.sequence_no)
+                if not s.is_home or str(s.id) == own
+            ]
+
     async def choose_my_student_stop(
         self,
         principal: Principal,

@@ -222,6 +222,18 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
         stopName: stop?.name,
         isStale: isStale || _phase != _Phase.live,
         tiles: tileSource,
+        routePoints: [
+          for (final p in ref
+                  .watch(childRouteStopsProvider(widget.child.studentId))
+                  .valueOrNull ??
+              const <Map<String, dynamic>>[])
+            RoutePoint(
+              latitude: (p['latitude'] as num).toDouble(),
+              longitude: (p['longitude'] as num).toDouble(),
+              sequenceNo: (p['sequence_no'] as num?)?.toInt() ?? 0,
+              isMine: p['is_mine'] == true,
+            ),
+        ],
       );
     } else {
       body = EmptyView(icon: Icons.map_outlined, message: s.mapUnavailable);

@@ -115,6 +115,9 @@ class BusMap extends StatefulWidget {
   final bool isStale;
   final MapTileSource? tiles;
 
+  /// Where the bus passes, in order (shared stops only). Drawn under the bus and the child's stop.
+  final List<RoutePoint> routePoints;
+
   const BusMap({
     super.key,
     required this.busLatitude,
@@ -125,6 +128,7 @@ class BusMap extends StatefulWidget {
     this.stopName,
     this.isStale = false,
     this.tiles,
+    this.routePoints = const [],
   });
 
   @override
@@ -177,8 +181,37 @@ class _BusMapState extends State<BusMap> {
           userAgentPackageName: 'so.raad.mobile',
           maxNativeZoom: 18,
         ),
+        if (widget.routePoints.length > 1)
+          PolylineLayer(
+            polylines: [
+              Polyline(
+                points: [for (final p in widget.routePoints) LatLng(p.latitude, p.longitude)],
+                strokeWidth: 4,
+                color: RaadColors.blue.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
         MarkerLayer(
           markers: [
+            for (final p in widget.routePoints)
+              if (!p.isMine)
+                Marker(
+                  point: LatLng(p.latitude, p.longitude),
+                  width: 26,
+                  height: 26,
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: RaadColors.blue,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: Text(
+                      '${p.sequenceNo}',
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
             if (hasStop)
               Marker(
                 point: LatLng(widget.stopLatitude!, widget.stopLongitude!),
@@ -219,6 +252,20 @@ class _BusMapState extends State<BusMap> {
       ],
     );
   }
+}
+
+/// One stop on the bus's way, as the parent's map draws it.
+class RoutePoint {
+  final double latitude;
+  final double longitude;
+  final int sequenceNo;
+  final bool isMine;
+  const RoutePoint({
+    required this.latitude,
+    required this.longitude,
+    required this.sequenceNo,
+    this.isMine = false,
+  });
 }
 
 enum BusMarkerFixStatus { live, stale, offline }

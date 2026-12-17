@@ -258,6 +258,11 @@ class RaadRepository {
     );
   }
 
+  Future<List<Map<String, dynamic>>> studentRouteStops(String studentId) async {
+    return (await _client.getList('/me/students/$studentId/route-stops'))
+        .cast<Map<String, dynamic>>();
+  }
+
   // ---- driver: plan several days at once (ADR-0067)
   /// `{created: [...], skipped: [{date, trip_type, reason}]}`
   Future<Map<String, dynamic>> planDriverWeek({
@@ -421,6 +426,12 @@ final repositoryProvider = Provider<RaadRepository>((ref) {
 });
 
 // ---- parent state
+
+/// Where a child's bus passes: shared stops in order, plus the child's own pickup.
+final childRouteStopsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>(
+  (ref, studentId) => ref.watch(repositoryProvider).studentRouteStops(studentId),
+);
 
 final myTransportProvider = FutureProvider.autoDispose<List<ChildTransport>>((
   ref,
