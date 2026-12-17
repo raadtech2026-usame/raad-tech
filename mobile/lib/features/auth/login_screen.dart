@@ -6,6 +6,7 @@ import '../../core/config/env.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/theme/theme_mode.dart';
 import '../../shared/widgets.dart';
+import 'forgot_password_screen.dart';
 
 /// One sign-in screen for both roles. The server decides the role; the app routes on it.
 class LoginScreen extends ConsumerStatefulWidget {
@@ -216,7 +217,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 24),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => const ForgotPasswordScreen(),
+                                      ),
+                                    ),
+                            child: Text(
+                              s.forgotPassword,
+                              style: const TextStyle(color: RaadColors.blue),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         _GradientButton(
                           label: s.signIn,
                           busy: _isSubmitting,

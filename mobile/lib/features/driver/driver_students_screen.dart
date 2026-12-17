@@ -144,6 +144,7 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(stringsProvider);
     final vehiclesAsync = ref.watch(driverVehiclesProvider);
     final studentsAsync = ref.watch(driverStudentsProvider);
     final financeAsync = ref.watch(driverFinanceProvider(_selectedVehicleId));
@@ -157,7 +158,7 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ardayda Baska'),
+        title: Text(s.busStudents),
         actions: [
           IconButton(
             icon: const Icon(Icons.swap_horiz_rounded),
@@ -172,9 +173,9 @@ class _DriverStudentsScreenState extends ConsumerState<DriverStudentsScreen>
         ],
         bottom: TabBar(
           controller: _tabs,
-          tabs: const [
-            Tab(text: 'Ardayda Baska'),
-            Tab(text: 'Codsiyadayda'),
+          tabs: [
+            Tab(text: s.busStudents),
+            const Tab(text: 'Codsiyadayda'),
           ],
         ),
       ),

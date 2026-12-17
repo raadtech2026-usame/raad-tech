@@ -120,64 +120,9 @@ class DriverTodayScreen extends ConsumerWidget {
     final s = ref.watch(stringsProvider);
     final trips = ref.watch(driverTripsProvider);
     void refresh() => ref.invalidate(driverTripsProvider);
-    final allTrips = trips.valueOrNull ?? const <Trip>[];
-    final today = dateOnly(DateTime.now());
-    final mine = allTrips.where((t) => t.scheduledDate == today).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(s.navToday),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_calendar_rounded),
-            tooltip: s.planWeek,
-            onPressed: () => showPlanWeekSheet(context),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_circle_outline_rounded),
-            tooltip: 'Abuur Safar',
-            onPressed: () => _openCreateTripModal(context),
-          ),
-          IconButton(
-            icon: const Icon(Icons.fact_check_rounded),
-            tooltip: s.attendanceTitle,
-            onPressed: () {
-              if (mine.isNotEmpty) {
-                final active = mine.firstWhere(
-                  (t) => t.isInProgress,
-                  orElse: () => mine.first,
-                );
-                _openTripAttendance(context, active);
-              } else {
-                showNotice(context, s.noTripsToday);
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.groups_rounded),
-            tooltip: 'Ardayda Baska',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const DriverStudentsScreen(),
-              ),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_location_alt_rounded),
-            tooltip: s.assignStudentStop,
-            onPressed: () {
-              final active = mine.isNotEmpty
-                  ? mine.firstWhere((t) => t.isInProgress, orElse: () => mine.first)
-                  : null;
-              _openAssignStudentStopModal(
-                context,
-                active?.routeId,
-                active?.vehicle?.id,
-              );
-            },
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(s.navToday)),
       body: AsyncBody<List<Trip>>(
         value: trips,
         onRetry: refresh,
@@ -189,24 +134,19 @@ class DriverTodayScreen extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                _DriverHero(trips: mine),
+                const SizedBox(height: 14),
+                _QuickActions(trips: mine),
                 if (mine.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 60),
-                    child: Column(
-                      children: [
-                        EmptyView(
-                          icon: Icons.event_available_rounded,
-                          message: s.noTripsToday,
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('Abuur Safar Cusub'),
-                          onPressed: () => _openCreateTripModal(context),
-                        ),
-                      ],
+                    padding: const EdgeInsets.only(top: 28),
+                    child: EmptyView(
+                      icon: Icons.event_available_rounded,
+                      message: s.noTripsToday,
                     ),
-                  ),
+                  )
+                else
+                  SectionTitle(s.todaysTrips),
                 for (final trip in mine)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -252,6 +192,162 @@ class DriverTodayScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// The top of Today: how many trips, and the one that is running now if there is one.
+class _DriverHero extends ConsumerWidget {
+  final List<Trip> trips;
+  const _DriverHero({required this.trips});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
+    final active = trips.where((t) => t.isInProgress).toList();
+    final headline = active.isNotEmpty
+        ? s.tripStatus('in_progress')
+        : s.tripsTodayCount(trips.length);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2F74FF), Color(0xFF123C9E)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E63FF).withValues(alpha: 0.28),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(
+              active.isNotEmpty ? Icons.directions_bus_rounded : Icons.today_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  friendlyDay(dateOnly(DateTime.now()), s),
+                  style: const TextStyle(color: Color(0xFFD6E2FF), fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  headline,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The five things a driver does besides starting and ending a trip, as labelled tiles. They used
+/// to be five bare icons in the app bar, crowded and unlabelled.
+class _QuickActions extends ConsumerWidget {
+  final List<Trip> trips;
+  const _QuickActions({required this.trips});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
+    Trip? active() => trips.isEmpty
+        ? null
+        : trips.firstWhere((t) => t.isInProgress, orElse: () => trips.first);
+    final tiles = <(IconData, String, VoidCallback)>[
+      (Icons.add_road_rounded, s.newTrip, () => _openCreateTripModal(context)),
+      (Icons.edit_calendar_rounded, s.planWeek, () => showPlanWeekSheet(context)),
+      (
+        Icons.fact_check_rounded,
+        s.attendanceTitle,
+        () {
+          final t = active();
+          if (t == null) {
+            showNotice(context, s.noTripsToday);
+          } else {
+            _openTripAttendance(context, t);
+          }
+        },
+      ),
+      (
+        Icons.groups_rounded,
+        s.busStudents,
+        () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const DriverStudentsScreen()),
+        ),
+      ),
+      (
+        Icons.add_location_alt_rounded,
+        s.assignStudentStop,
+        () {
+          final t = active();
+          _openAssignStudentStopModal(context, t?.routeId, t?.vehicle?.id);
+        },
+      ),
+    ];
+    return GridView.count(
+      crossAxisCount: 3,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 1.0,
+      children: [
+        for (final (icon, label, onTap) in tiles)
+          SectionCard(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            onTap: onTap,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: RaadColors.blue.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, color: RaadColors.blue, size: 22),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -401,7 +497,7 @@ class DriverTripsScreen extends ConsumerWidget {
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _openCreateTripModal(context),
           icon: const Icon(Icons.add_rounded),
-          label: const Text('Abuur Safar'),
+          label: Text(s.newTrip),
         ),
       ),
     );
@@ -540,7 +636,7 @@ class DriverMoreScreen extends ConsumerWidget {
         const SizedBox(height: 8),
         entry(
           Icons.groups_2_rounded,
-          'Ardayda Baska',
+          s.busStudents,
           () => const DriverStudentsScreen(),
         ),
         entry(Icons.groups_rounded, s.crew, () => const CrewScreen()),
@@ -980,7 +1076,7 @@ class _DriverTripAttendanceScreenState
         actions: [
           IconButton(
             icon: const Icon(Icons.groups_rounded),
-            tooltip: 'Ardayda Baska',
+            tooltip: s.busStudents,
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const DriverStudentsScreen(),
@@ -1717,6 +1813,7 @@ class _CreateTripSheetState extends ConsumerState<_CreateTripSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(stringsProvider);
     final routesAsync = ref.watch(driverRoutesProvider);
 
     return Container(
@@ -1737,9 +1834,9 @@ class _CreateTripSheetState extends ConsumerState<_CreateTripSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Abuur Safar Cusub',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              Text(
+                s.newTrip,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               IconButton(
                 icon: const Icon(Icons.close_rounded),
@@ -1818,7 +1915,7 @@ class _CreateTripSheetState extends ConsumerState<_CreateTripSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.add_task_rounded),
-            label: Text(_saving ? 'Fadlan sug...' : 'Abuur Safarka'),
+            label: Text(_saving ? 'Fadlan sug...' : s.newTrip),
           ),
         ],
       ),

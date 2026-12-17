@@ -19,6 +19,9 @@ void main() {
     testWidgets('is in Somali by default and switches to English', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         const ProviderScope(child: MaterialApp(home: LoginScreen())),
       );
@@ -37,6 +40,9 @@ void main() {
     });
 
     testWidgets('hides the password', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [languageProvider.overrideWith((ref) => 'en')],
@@ -50,6 +56,9 @@ void main() {
     });
 
     testWidgets('says when the session expired', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [languageProvider.overrideWith((ref) => 'en')],
@@ -365,6 +374,9 @@ void main() {
 
   group('Driver today', () {
     testWidgets('starts a scheduled trip after confirmation', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repository = FakeRepository()..trips = [trip()];
       await tester.pumpWidget(
         testApp(
@@ -387,6 +399,9 @@ void main() {
     testWidgets('ends a running trip, and cancelling the dialog does nothing', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repository = FakeRepository()
         ..trips = [trip(status: 'in_progress')];
       await tester.pumpWidget(
@@ -412,6 +427,9 @@ void main() {
     });
 
     testWidgets('a cancelled trip has no action and shows why', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repository = FakeRepository()
         ..trips = [trip(status: 'cancelled', cancelledReason: 'School closed')];
       await tester.pumpWidget(
@@ -429,6 +447,9 @@ void main() {
     });
 
     testWidgets('a cover trip is marked', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repository = FakeRepository()..trips = [trip(isCover: true)];
       await tester.pumpWidget(
         testApp(
@@ -443,6 +464,9 @@ void main() {
     });
 
     testWidgets('no trips today', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         testApp(
           const DriverTodayScreen(),

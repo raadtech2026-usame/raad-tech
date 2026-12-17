@@ -32,10 +32,10 @@ extension RaadThemeContext on BuildContext {
 ThemeData raadTheme([Brightness brightness = Brightness.light]) {
   final dark = brightness == Brightness.dark;
   final primary = dark ? const Color(0xFF3B82F6) : RaadColors.blue;
-  final canvas = dark ? const Color(0xFF090D16) : const Color(0xFFF4F6FA);
-  final surface = dark ? const Color(0xFF111827) : Colors.white;
+  final canvas = dark ? const Color(0xFF0B1224) : const Color(0xFFF1F5FF);
+  final surface = dark ? const Color(0xFF131E3A) : Colors.white;
   final subtle = dark ? const Color(0xFF162032) : const Color(0xFFF8FAFC);
-  final border = dark ? const Color(0x17FFFFFF) : const Color(0xFFE2E8F0);
+  final border = dark ? const Color(0x17FFFFFF) : const Color(0xFFE3EAFB);
   final inputBorder = dark ? const Color(0x29FFFFFF) : const Color(0xFFCBD5E1);
   final text = dark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
   final muted = dark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
@@ -69,17 +69,17 @@ ThemeData raadTheme([Brightness brightness = Brightness.light]) {
     scaffoldBackgroundColor: canvas,
     dividerTheme: DividerThemeData(color: border, thickness: 1),
     appBarTheme: AppBarTheme(
-      backgroundColor: surface,
+      backgroundColor: canvas,
       foregroundColor: text,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      scrolledUnderElevation: 1,
+      scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
         color: text,
-        fontSize: 19,
+        fontSize: 22,
         fontWeight: FontWeight.w800,
-        letterSpacing: -0.2,
+        letterSpacing: -0.4,
       ),
     ),
     snackBarTheme: SnackBarThemeData(
@@ -108,7 +108,7 @@ ThemeData raadTheme([Brightness brightness = Brightness.light]) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         side: BorderSide(color: inputBorder),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
@@ -120,19 +120,23 @@ ThemeData raadTheme([Brightness brightness = Brightness.light]) {
       ),
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
+      elevation: dark ? 0 : 3,
+      shadowColor: const Color(0xFF1E63FF).withValues(alpha: 0.12),
       color: surface,
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: border),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: dark ? border : Colors.white, width: 1.5),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
       surfaceTintColor: Colors.transparent,
+      shadowColor: const Color(0xFF1E63FF),
+      elevation: 8,
       indicatorColor: primaryTint,
+      indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       height: 68,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
@@ -143,21 +147,21 @@ ThemeData raadTheme([Brightness brightness = Brightness.light]) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        minimumSize: const Size.fromHeight(54),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: surface,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: inputBorder),
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: border, width: 1.5),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: primary, width: 2),
       ),
     ),

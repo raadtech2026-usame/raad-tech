@@ -303,10 +303,10 @@ void main() {
       final light = raadTheme(Brightness.light);
       final dark = raadTheme(Brightness.dark);
       expect(light.colorScheme.primary, const Color(0xFF1E63FF));
-      expect(light.scaffoldBackgroundColor, const Color(0xFFF4F6FA));
+      expect(light.scaffoldBackgroundColor, const Color(0xFFF1F5FF));
       expect(dark.colorScheme.primary, const Color(0xFF3B82F6));
-      expect(dark.scaffoldBackgroundColor, const Color(0xFF090D16));
-      expect(dark.colorScheme.surface, const Color(0xFF111827));
+      expect(dark.scaffoldBackgroundColor, const Color(0xFF0B1224));
+      expect(dark.colorScheme.surface, const Color(0xFF131E3A));
       expect(dark.colorScheme.onSurface, const Color(0xFFF8FAFC));
     });
 

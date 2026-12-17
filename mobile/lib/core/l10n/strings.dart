@@ -717,6 +717,21 @@ class Strings {
   String get welcomeBack => _('Soo dhawoow', 'Welcome back');
   String get signInToContinue => _('Gal si aad u sii wadato', 'Sign in to continue');
   String get loginTagline => _('KU SOCO • AMAAN • DHEXDA', 'TRACK • SAFE • CONNECTED');
+  String get newTrip => _('Abuur safar', 'New trip');
+  String get busStudents => _('Ardayda baska', 'Bus students');
+  String tripsTodayCount(int n) => _('$n safar maanta', '$n trip${n == 1 ? '' : 's'} today');
+  String get forgotPassword => _('Ma illowday erayga sirta?', 'Forgot password?');
+  String get forgotTitle => _('Erayga sirta dib u hel', 'Reset your password');
+  String get forgotExplain => _(
+    'Ku qor lambarkaaga ama email-kaaga. Maamulaha iskuulkaaga ayaa erayga sirta dib kuu dejin kara oo ku siin doona mid ku meel gaar ah.',
+    'Enter your phone number or email. Your school administrator can reset your password and give you a temporary one.',
+  );
+  String get forgotCopy => _('Koobi codsiga', 'Copy the request');
+  String get forgotCopied => _('La koobiyeeyay. U dir maamulaha iskuulkaaga.', 'Copied. Send it to your school administrator.');
+  String forgotMessage(String who) => _(
+    'Fadlan erayga sirta RAAD ee $who dib ii deji.',
+    'Please reset my RAAD password: $who',
+  );
   String get noticesTitle => _('Fariimaha lacagta', 'Payment messages');
   String get noticesHint => _(
     'Ku dheji fariinta xaqiijinta lacagta (EVC/Zaad/Sahal). Nidaamku wuxuu u kaydinayaa waalidka lambarkiisa.',
