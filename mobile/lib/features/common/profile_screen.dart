@@ -133,7 +133,7 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              'RAAD v1.1.1 (Build 8)',
+              'RAAD v1.2.0 (Build 9)',
               style: TextStyle(fontSize: 12, color: context.muted),
             ),
           ),

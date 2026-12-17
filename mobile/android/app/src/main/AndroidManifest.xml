@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The app talks to the RAAD API and its WebSockets. It requests no location permission:
-         the bus's own terminal is the tracking source, never the phone. -->
+    <!-- The app talks to the RAAD API and its WebSockets. Location is read only when a parent or
+         driver taps "use my location" to place a stop (ADR-0067): foreground, one reading, never
+         background tracking. The bus's own terminal is the tracking source. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
