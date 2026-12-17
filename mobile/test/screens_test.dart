@@ -23,13 +23,13 @@ void main() {
         const ProviderScope(child: MaterialApp(home: LoginScreen())),
       );
 
-      expect(find.text('RAAD'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Gal'), findsOneWidget);
+      expect(find.text('Soo dhawoow'), findsOneWidget);
+      expect(find.text('Gal'), findsOneWidget);
 
       await tester.tap(find.text('English'));
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
       expect(
         find.widgetWithText(TextField, 'Email or phone number'),
         findsOneWidget,
@@ -176,7 +176,7 @@ void main() {
       expect(find.text('Reason: Bus in the workshop'), findsOneWidget);
     });
 
-    testWidgets('two children are selected separately', (tester) async {
+    testWidgets('two children are listed by name, with no choice to make', (tester) async {
       final repository = FakeRepository()
         ..children = [child(), child(id: 's2', name: 'Bilal', assigned: false)]
         ..trips = [trip()];
@@ -185,15 +185,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(ChoiceChip, 'Amina'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Bilal'));
-      await tester.pumpAndSettle();
-
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Amina'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Bilal'), 200);
+      expect(find.text('Bilal'), findsOneWidget);
       expect(
         find.text('This child has not been assigned to a bus yet.'),
         findsOneWidget,
       );
-      expect(find.text('Bakaaraha'), findsNothing);
+      // Only the assigned child has a stop to show.
+      expect(find.text('Bakaaraha'), findsOneWidget);
     });
 
     testWidgets('no children, offline, and a retry', (tester) async {

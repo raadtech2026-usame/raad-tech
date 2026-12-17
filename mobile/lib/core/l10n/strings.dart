@@ -714,6 +714,9 @@ class Strings {
   String get absent => _('Maqan', 'Absent');
   String get markPresent => _('Xaadir', 'Boarded');
   String get markAbsent => _('Maqan', 'Absent');
+  String get welcomeBack => _('Soo dhawoow', 'Welcome back');
+  String get signInToContinue => _('Gal si aad u sii wadato', 'Sign in to continue');
+  String get loginTagline => _('KU SOCO • AMAAN • DHEXDA', 'TRACK • SAFE • CONNECTED');
   String get noticesTitle => _('Fariimaha lacagta', 'Payment messages');
   String get noticesHint => _(
     'Ku dheji fariinta xaqiijinta lacagta (EVC/Zaad/Sahal). Nidaamku wuxuu u kaydinayaa waalidka lambarkiisa.',

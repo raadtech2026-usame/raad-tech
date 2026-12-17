@@ -137,19 +137,25 @@ class ParentHomeScreen extends ConsumerWidget {
               message: s.noChildren,
             );
           }
-          final child = _selected(children, ref.watch(selectedChildProvider))!;
+          // Children on the same bus share one card: they ride together, so there is nothing to
+          // choose between. Each child keeps their own stop and their own actions below it.
+          final groups = <String, List<ChildTransport>>{};
+          for (final c in children) {
+            groups.putIfAbsent(c.vehicle?.id ?? '', () => []).add(c);
+          }
           return RefreshIndicator(
             onRefresh: () async => refresh(),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
-                if (children.length > 1)
-                  _ChildSelector(children: children, selected: child),
-                const SizedBox(height: 8),
-                _BusCard(child: child),
-                if (child.hasAssignment) ...[
-                  SectionTitle(s.todaysTrips),
-                  _TodayTrips(child: child),
+                for (final group in groups.values) ...[
+                  _BusGroupCard(children: group),
+                  SectionTitle(s.myChildren),
+                  for (final c in group) _ChildCard(child: c),
+                  if (group.any((c) => c.hasAssignment)) ...[
+                    SectionTitle(s.todaysTrips),
+                    _TodayTrips(children: group),
+                  ],
                 ],
                 const SizedBox(height: 8),
                 _ParentFinanceQuickCard(onTap: onOpenFinance),
@@ -165,39 +171,129 @@ class ParentHomeScreen extends ConsumerWidget {
   }
 }
 
-class _ChildSelector extends ConsumerWidget {
+/// The bus the children ride: which one, which route, whether it is on a trip, and the way to
+/// follow it. Never offers a choice between children.
+class _BusGroupCard extends ConsumerWidget {
   final List<ChildTransport> children;
-  final ChildTransport selected;
-  const _ChildSelector({required this.children, required this.selected});
+  const _BusGroupCard({required this.children});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return SizedBox(
-      height: 48,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: children.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final child = children[index];
-          return ChoiceChip(
-            label: Text(child.fullName),
-            avatar: child.isOnTrip
-                ? const Icon(Icons.circle, size: 10, color: RaadColors.green)
-                : null,
-            selected: child.studentId == selected.studentId,
-            onSelected: (_) => ref.read(selectedChildProvider.notifier).state =
-                child.studentId,
-          );
-        },
+    final s = ref.watch(stringsProvider);
+    final first = children.firstWhere(
+      (c) => c.hasAssignment,
+      orElse: () => children.first,
+    );
+    final onTrip = children.where((c) => c.isOnTrip && c.vehicle != null).toList();
+    final vehicle = first.vehicle;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2F74FF), Color(0xFF123C9E)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E63FF).withValues(alpha: 0.28),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.directions_bus_rounded, color: Colors.white),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      vehicle?.displayName ?? s.noBusYet,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (first.routeName != null)
+                      Text(
+                        first.routeName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Color(0xFFD6E2FF), fontSize: 13),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: onTrip.isNotEmpty
+                      ? RaadColors.green
+                      : Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  onTrip.isNotEmpty ? s.tripStatus('in_progress') : s.noTripNow,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (onTrip.isNotEmpty)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF123C9E),
+                ),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LiveTrackingScreen(child: onTrip.first),
+                  ),
+                ),
+                icon: const Icon(Icons.map_rounded),
+                label: Text(s.trackBus),
+              ),
+            )
+          else
+            Text(
+              s.trackingOnlyOnTrip,
+              style: const TextStyle(color: Color(0xFFD6E2FF), fontSize: 13),
+            ),
+        ],
       ),
     );
   }
 }
 
-class _BusCard extends ConsumerWidget {
+class _ChildCard extends ConsumerWidget {
   final ChildTransport child;
-  const _BusCard({required this.child});
+  const _ChildCard({required this.child});
 
   void _openAbsenceDialog(BuildContext context, WidgetRef ref) {
     final s = ref.read(stringsProvider);
@@ -341,120 +437,109 @@ class _BusCard extends ConsumerWidget {
     );
   }
 
+  Future<void> _changeStop(BuildContext context, WidgetRef ref) async {
+    final saved = await showChooseStopSheet(
+      context,
+      studentId: child.studentId,
+      childName: child.fullName,
+    );
+    if (saved) ref.invalidate(myTransportProvider);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(stringsProvider);
-    if (!child.hasAssignment) {
-      return SectionCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              child.fullName,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            Text(s.noAssignment),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final saved = await showChooseStopSheet(
-                  context,
-                  studentId: child.studentId,
-                  childName: child.fullName,
-                );
-                if (saved) ref.invalidate(myTransportProvider);
-              },
-              icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
-              label: Text(s.chooseStopTitle),
-            ),
-          ],
-        ),
-      );
-    }
-    final vehicle = child.vehicle;
+    final stop = child.pickupStop;
+    final initial = child.fullName.trim().isEmpty ? '?' : child.fullName.trim()[0].toUpperCase();
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: RaadColors.blue.withValues(alpha: 0.12),
                 child: Text(
-                  child.fullName,
+                  initial,
                   style: const TextStyle(
-                    fontSize: 20,
+                    color: RaadColors.blue,
                     fontWeight: FontWeight.w800,
+                    fontSize: 18,
                   ),
                 ),
               ),
-              StatusChip(
-                label: child.isOnTrip
-                    ? s.tripStatus('in_progress')
-                    : s.noTripNow,
-                color: child.isOnTrip ? RaadColors.green : RaadColors.grey,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      child.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                    if (!child.hasAssignment)
+                      Text(
+                        s.noAssignment,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: RaadColors.amber),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          InfoRow(
-            icon: Icons.directions_bus_rounded,
-            label: s.bus,
-            value: vehicle?.displayName ?? s.noBusYet,
-          ),
-          if (child.routeName != null)
-            InfoRow(
-              icon: Icons.alt_route_rounded,
-              label: s.route,
-              value: child.routeName!,
-            ),
-          if (child.pickupStop != null)
-            InfoRow(
-              icon: Icons.location_on_rounded,
-              label: s.pickupStop,
-              value: child.pickupStop!.name,
-            ),
-          if (child.dropoffStop != null)
-            InfoRow(
-              icon: Icons.flag_rounded,
-              label: s.dropoffStop,
-              value: child.dropoffStop!.name,
-            ),
-          const SizedBox(height: 4),
-          TextButton.icon(
-            onPressed: () async {
-              final saved = await showChooseStopSheet(
-                context,
-                studentId: child.studentId,
-                childName: child.fullName,
-              );
-              if (saved) ref.invalidate(myTransportProvider);
-            },
-            icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
-            label: Text(s.changeStop),
-          ),
-          const SizedBox(height: 8),
-          if (vehicle != null && child.isOnTrip)
-            FilledButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => LiveTrackingScreen(child: child),
+          if (child.hasAssignment) ...[
+            const SizedBox(height: 6),
+            if (stop != null)
+              InfoRow(
+                icon: Icons.location_on_rounded,
+                label: s.pickupStop,
+                value: stop.name,
+              ),
+            if (child.dropoffStop != null)
+              InfoRow(
+                icon: Icons.flag_rounded,
+                label: s.dropoffStop,
+                value: child.dropoffStop!.name,
+              ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _changeStop(context, ref),
+                  icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+                  label: Text(
+                    child.hasAssignment ? s.changeStop : s.chooseStopTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
-              icon: const Icon(Icons.map_rounded),
-              label: Text(s.trackBus),
-            )
-          else
-            Text(s.trackingOnlyOnTrip, style: TextStyle(color: context.muted)),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: RaadColors.red,
-              side: BorderSide(color: RaadColors.red.withValues(alpha: 0.4)),
-            ),
-            onPressed: () => _openAbsenceDialog(context, ref),
-            icon: const Icon(Icons.do_not_disturb_on_rounded, size: 18),
-            label: Text(s.reportAbsence),
+              if (child.hasAssignment) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: RaadColors.red,
+                      side: BorderSide(color: RaadColors.red.withValues(alpha: 0.4)),
+                    ),
+                    onPressed: () => _openAbsenceDialog(context, ref),
+                    icon: const Icon(Icons.do_not_disturb_on_rounded, size: 18),
+                    label: Text(
+                      s.reportAbsence,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -534,8 +619,8 @@ class _ParentFinanceQuickCard extends ConsumerWidget {
 }
 
 class _TodayTrips extends ConsumerWidget {
-  final ChildTransport child;
-  const _TodayTrips({required this.child});
+  final List<ChildTransport> children;
+  const _TodayTrips({required this.children});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -551,7 +636,7 @@ class _TodayTrips extends ConsumerWidget {
             .where(
               (t) =>
                   t.scheduledDate == today &&
-                  t.studentIds.contains(child.studentId),
+                  children.any((c) => t.studentIds.contains(c.studentId)),
             )
             .toList();
         if (mine.isEmpty) return SectionCard(child: Text(s.noTripsToday));
@@ -762,6 +847,34 @@ class ParentHistoryScreen extends ConsumerWidget {
                   ),
               ],
             ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Chooses whose trip history is listed (History is per child; the home screen is not).
+class _ChildSelector extends ConsumerWidget {
+  final List<ChildTransport> children;
+  final ChildTransport selected;
+  const _ChildSelector({required this.children, required this.selected});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return SizedBox(
+      height: 48,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: children.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final child = children[index];
+          return ChoiceChip(
+            label: Text(child.fullName),
+            selected: child.studentId == selected.studentId,
+            onSelected: (_) =>
+                ref.read(selectedChildProvider.notifier).state = child.studentId,
           );
         },
       ),
