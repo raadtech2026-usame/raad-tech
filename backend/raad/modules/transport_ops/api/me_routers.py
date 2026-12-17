@@ -383,6 +383,36 @@ async def create_my_trip(
     return MyTripResponse.model_validate(asdict(trip))
 
 
+class PlanMyWeekRequest(BaseModel):
+    route_id: str
+    days: list[date] = Field(min_length=1, max_length=31)
+    trip_types: list[str] = Field(default_factory=lambda: ["morning"], min_length=1, max_length=2)
+
+
+@me_transport_router.post(
+    "/trips/plan",
+    summary="Plan several days of trips in one go (driver)",
+    description=(
+        "Each day and period is checked under the same rules the office plans under: not in the "
+        "past, not on a closed day, one trip per bus and period, and the driver's blocking "
+        "documents. The ones that pass are created; the rest come back with the reason."
+    ),
+)
+async def plan_my_week(
+    body: PlanMyWeekRequest,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> dict:
+    return await service.plan_my_week(
+        principal,
+        route_id=body.route_id,
+        days=body.days,
+        trip_types=body.trip_types,
+        uow=uow,
+    )
+
+
 @me_transport_router.get(
     "/trips",
     response_model=list[MyTripResponse],
@@ -482,6 +512,58 @@ async def report_student_absence(
         uow=uow,
     )
     return [MyAttendanceRecordResponse.model_validate(asdict(r)) for r in records]
+
+
+class ChooseMyStopRequest(BaseModel):
+    stop_id: str | None = None
+    route_id: str | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    stop_name: str | None = Field(default=None, max_length=160)
+
+
+@me_transport_router.get(
+    "/students/{student_id}/stop-options",
+    summary="Where the caller's own child can be picked up (parent)",
+    description=(
+        "The shared stops of the child's route, by name and order: never another family's "
+        "pickup point and never coordinates. Routes to choose from when the child has none."
+    ),
+)
+async def my_student_stop_options(
+    student_id: str,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> dict:
+    return await service.my_student_stop_options(principal, student_id, uow=uow)
+
+
+@me_transport_router.put(
+    "/students/{student_id}/stop",
+    summary="Choose where the caller's own child is picked up (parent)",
+    description=(
+        "Either `stop_id` (a shared stop) or `latitude`+`longitude` (a new private stop at the "
+        "phone's location). The bus's driver is told."
+    ),
+)
+async def choose_my_student_stop(
+    student_id: str,
+    body: ChooseMyStopRequest,
+    principal: Principal = Depends(get_current_user),
+    service: SelfServiceApplicationService = Depends(get_self_service),
+    uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> dict:
+    return await service.choose_my_student_stop(
+        principal,
+        student_id,
+        stop_id=body.stop_id,
+        route_id=body.route_id,
+        latitude=body.latitude,
+        longitude=body.longitude,
+        stop_name=body.stop_name,
+        uow=uow,
+    )
 
 
 @me_transport_router.post(

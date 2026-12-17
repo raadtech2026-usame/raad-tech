@@ -1185,6 +1185,35 @@ def trip_cancelled(
     )
 
 
+def student_stop_chosen(
+    *,
+    student_id: str,
+    organization_id: str,
+    route_id: str,
+    stop_id: str,
+    vehicle_id: str | None,
+    is_new_stop: bool,
+    occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    """A parent chose where their child is picked up. Ids only: the stop's coordinates stay on the
+    stop, never in an event."""
+    return _new_event(
+        event_type="StudentStopChosen",
+        aggregate_type="Student",
+        aggregate_id=student_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "route_id": route_id,
+            "stop_id": stop_id,
+            "vehicle_id": vehicle_id,
+            "is_new_stop": is_new_stop,
+            "actor_id": actor_id,
+        },
+    )
+
+
 def student_absence_reported(
     *,
     trip_id: str,

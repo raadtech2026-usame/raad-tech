@@ -296,6 +296,9 @@ class StopModel(AuditedTableMixin, Base):
     )
     sequence_no: Mapped[int] = mapped_column(Integer, nullable=False)
     geofence_radius_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_home: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     route: Mapped[RouteModel] = relationship(back_populates="stops")
 

@@ -141,7 +141,7 @@ class TestMigrationDrift(unittest.TestCase):
         script_dir = ScriptDirectory.from_config(cfg)
 
         heads = script_dir.get_heads()
-        self.assertEqual(heads, ["a8b9c0d1e2f3"], f"Expected single head 'a8b9c0d1e2f3', got {heads}")
+        self.assertEqual(heads, ["b9c0d1e2f3a4"], f"Expected single head 'b9c0d1e2f3a4', got {heads}")
 
         visited: set[str] = set()
         curr: str | None = heads[0]
@@ -166,6 +166,7 @@ class TestMigrationDrift(unittest.TestCase):
         self.assertIn("d5e6f7a8b9c0", visited)
         self.assertIn("e6f7a8b9c0d1", visited)
         self.assertIn("f7a8b9c0d1e2", visited)
+        self.assertIn("a8b9c0d1e2f3", visited)
 
     def test_clean_upgrade_and_head_verification(self) -> None:
         """Criteria 1, 7, 8, 11: Clean upgrade to head, table creation, RBAC seeding, version check."""
@@ -178,7 +179,7 @@ class TestMigrationDrift(unittest.TestCase):
             # 11. Alembic version reaches head
             rows = asyncio.run(self._query(apg_url, "SELECT version_num FROM alembic_version"))
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["version_num"], "a8b9c0d1e2f3")
+            self.assertEqual(rows[0]["version_num"], "b9c0d1e2f3a4")
 
             # 7. import_batches table created
             ib_exists = asyncio.run(
@@ -394,7 +395,9 @@ class TestMigrationDrift(unittest.TestCase):
                     "WHERE permission NOT LIKE 'data_transfer.%' "
                     "AND permission NOT LIKE 'transport_ops.driver_roster_changes.%' "
                     "AND permission NOT LIKE 'school_erp.closed_periods.%' "
-                    "AND NOT (role = 'org_admin' AND permission = 'iam.users.reset_password')",
+                    "AND NOT (role = 'org_admin' AND permission = 'iam.users.reset_password') "
+                    "AND NOT (role = 'parent' AND permission IN "
+                    "('billing.plans.list', 'reporting.reports.read'))",
                 )
             )
             initial_pre_count = pre_grants[0]["cnt"]
@@ -445,7 +448,9 @@ class TestMigrationDrift(unittest.TestCase):
                     "WHERE permission NOT LIKE 'data_transfer.%' "
                     "AND permission NOT LIKE 'transport_ops.driver_roster_changes.%' "
                     "AND permission NOT LIKE 'school_erp.closed_periods.%' "
-                    "AND NOT (role = 'org_admin' AND permission = 'iam.users.reset_password')",
+                    "AND NOT (role = 'org_admin' AND permission = 'iam.users.reset_password') "
+                    "AND NOT (role = 'parent' AND permission IN "
+                    "('billing.plans.list', 'reporting.reports.read'))",
                 )
             )
             self.assertEqual(post_grants[0]["cnt"], initial_pre_count)

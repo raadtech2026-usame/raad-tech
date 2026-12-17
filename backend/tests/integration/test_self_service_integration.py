@@ -206,6 +206,7 @@ class World:
                     clock=self.clock,
                 )
                 self.stop_ids.append(str(stop_id))
+            route.assign_vehicle(VehicleId(self.vehicle_id), clock=self.clock)
             uow.routes.add(route)
             self.route_id = str(route.id)
 
@@ -452,6 +453,110 @@ class SelfServiceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.world.parent_a, self.world.trip_a, uow=self.uow()
         )
         self.assertEqual([r.student_id for r in seen], [self.world.student_a])
+
+    # ---- a driver's own trips follow the office's rules -----------------------------------------
+
+    async def test_a_driver_cannot_plan_in_the_past_or_twice(self) -> None:
+        from raad.core.errors.exceptions import ConflictError
+
+        with self.assertRaises(ValidationError):
+            await self.service.create_my_trip(
+                self.a,
+                route_id=self.world.route_id,
+                scheduled_date=self.world.today - timedelta(days=1),
+                uow=self.uow(),
+            )
+        # trip_a is the morning trip on this bus today.
+        with self.assertRaises(ConflictError):
+            await self.service.create_my_trip(
+                self.a, route_id=self.world.route_id, trip_type="morning", uow=self.uow()
+            )
+
+    async def test_a_week_is_planned_in_one_go_and_says_what_it_skipped(self) -> None:
+        days = [self.world.today + timedelta(days=n) for n in range(2, 5)]
+        result = await self.service.plan_my_week(
+            self.a,
+            route_id=self.world.route_id,
+            days=[self.world.today, *days],
+            trip_types=["morning", "afternoon"],
+            uow=self.uow(),
+        )
+        # 4 days x 2 periods = 8, minus both of today's trips, which the bus already has.
+        self.assertEqual(len(result["created"]), 6)
+        self.assertEqual(
+            sorted((x["date"], x["trip_type"]) for x in result["skipped"]),
+            [(self.world.today.isoformat(), "afternoon"), (self.world.today.isoformat(), "morning")],
+        )
+        again = await self.service.plan_my_week(
+            self.a,
+            route_id=self.world.route_id,
+            days=days,
+            trip_types=["morning"],
+            uow=self.uow(),
+        )
+        self.assertEqual(again["created"], [])
+        self.assertEqual(len(again["skipped"]), 3)
+
+    # ---- a parent chooses the stop ---------------------------------------------------------------
+
+    async def test_a_parent_sees_shared_stops_only_and_can_pick_one(self) -> None:
+        options = await self.service.my_student_stop_options(
+            self.world.parent_a, self.world.student_a, uow=self.uow()
+        )
+        self.assertEqual([s["name"] for s in options["stops"]], ["Stop 1", "Stop 2", "Stop 3"])
+        self.assertNotIn("latitude", repr(options))
+        chosen = await self.service.choose_my_student_stop(
+            self.world.parent_a,
+            self.world.student_a,
+            stop_id=self.world.stop_ids[1],
+            uow=self.uow(),
+        )
+        self.assertEqual(chosen["stop_id"], self.world.stop_ids[1])
+        after = await self.service.my_student_stop_options(
+            self.world.parent_a, self.world.student_a, uow=self.uow()
+        )
+        self.assertEqual(after["current_stop_id"], self.world.stop_ids[1])
+
+    async def test_a_private_stop_is_never_offered_to_another_family(self) -> None:
+        made = await self.service.choose_my_student_stop(
+            self.world.parent_a,
+            self.world.student_a,
+            latitude=2.05,
+            longitude=45.31,
+            uow=self.uow(),
+        )
+        mine = await self.service.my_student_stop_options(
+            self.world.parent_a, self.world.student_a, uow=self.uow()
+        )
+        self.assertIn(made["stop_id"], [s["id"] for s in mine["stops"]])
+        theirs = await self.service.my_student_stop_options(
+            self.world.parent_b, self.world.student_b, uow=self.uow()
+        )
+        self.assertNotIn(made["stop_id"], [s["id"] for s in theirs["stops"]])
+        with self.assertRaises(NotFoundError):
+            await self.service.choose_my_student_stop(
+                self.world.parent_b, self.world.student_b, stop_id=made["stop_id"], uow=self.uow()
+            )
+
+    async def test_a_parent_cannot_set_another_childs_stop_or_use_the_driver_route(self) -> None:
+        from raad.core.errors.exceptions import AuthorizationError
+
+        with self.assertRaises(NotFoundError):
+            await self.service.choose_my_student_stop(
+                self.world.parent_a,
+                self.world.student_b,
+                stop_id=self.world.stop_ids[0],
+                uow=self.uow(),
+            )
+        with self.assertRaises(AuthorizationError):
+            await self.service.assign_student_stop(
+                self.world.parent_a,
+                student_id=self.world.student_b,
+                route_id=self.world.route_id,
+                latitude=2.0,
+                longitude=45.0,
+                uow=self.uow(),
+            )
 
     async def test_a_cancelled_trip_carries_its_reason(self) -> None:
         async with self.uow() as uow:

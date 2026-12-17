@@ -1160,6 +1160,7 @@ class Stop:
         longitude: float,
         sequence_no: int,
         geofence_radius_m: int | None,
+        is_home: bool = False,
     ) -> None:
         _validate_stop_name(name)
         _validate_latitude(latitude)
@@ -1171,6 +1172,8 @@ class Stop:
         self.longitude = longitude
         self.sequence_no = sequence_no
         self.geofence_radius_m = geofence_radius_m
+        #: A family's own pickup point. Never offered to another family, never on a parent's map.
+        self.is_home = is_home
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Stop) and self.id == other.id
@@ -1362,6 +1365,7 @@ class Route(_AggregateRoot):
         longitude: float,
         sequence_no: int,
         geofence_radius_m: int | None = None,
+        is_home: bool = False,
         clock: Clock,
         actor_id: str | None = None,
     ) -> Stop:
@@ -1375,6 +1379,7 @@ class Route(_AggregateRoot):
             longitude=longitude,
             sequence_no=sequence_no,
             geofence_radius_m=geofence_radius_m,
+            is_home=is_home,
         )
         self._stops.append(stop)
         self._record(

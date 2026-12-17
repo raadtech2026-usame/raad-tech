@@ -14,6 +14,7 @@ Writes delegate to the services that already own the rule: unavailability to
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 from datetime import date, datetime, time, timedelta, timezone
 
 from raad.core.errors.exceptions import (
@@ -29,6 +30,7 @@ from raad.core.tenancy.principal import Principal, Role
 from raad.core.time.clock import Clock
 from raad.modules.transport_ops.application.commands import RecordUnavailabilityCommand
 from raad.modules.transport_ops.application.compliance import (
+    planning_compliance_warnings,
     compliance_to_dto,
     load_compliance_index,
 )
@@ -63,7 +65,7 @@ from raad.modules.transport_ops.domain.entities import (
     StudentParent,
     Trip,
 )
-from raad.modules.transport_ops.domain.events import student_absence_reported
+from raad.modules.transport_ops.domain.events import student_absence_reported, student_stop_chosen
 from raad.modules.transport_ops.domain.value_objects import (
     DriverRosterActionType,
     DriverRosterChangeId,
@@ -318,7 +320,7 @@ class SelfServiceApplicationService:
         self._user_provisioning = user_provisioning
 
     def _today(self) -> date:
-        return self._clock.now().date()
+        return self._clock.now().astimezone(_MOGADISHU).date()
 
     # ---- identity -------------------------------------------------------------------------
 
@@ -483,29 +485,16 @@ class SelfServiceApplicationService:
                 raise NotFoundError(f"Route {route_id} not found.")
 
             target_date = scheduled_date or self._today()
-
-            # A route belongs to one explicit bus. Trip type describes the run and does not
-            # determine which routes are available to that bus.
-            allowed_vehicle_ids = sorted(await self._driver_vehicle_ids(uow, driver))
-            route_vehicle_id = str(route.vehicle_id) if route.vehicle_id is not None else None
-            if route_vehicle_id is None:
-                raise ValidationError(
-                    "This route has no bus assigned. Ask the organization admin to assign one."
-                )
-            if vehicle_id and vehicle_id != route_vehicle_id:
-                raise AuthorizationError("This route is assigned to a different bus.")
-            resolved_vehicle_id = vehicle_id or route_vehicle_id
-            if resolved_vehicle_id not in allowed_vehicle_ids:
-                raise AuthorizationError(
-                    "Driver may only create trips on buses they are assigned to."
-                )
+            resolved_vehicle_id = await self._vehicle_for_my_trip(uow, driver, route, vehicle_id)
+            ttype = TripType.MORNING if str(trip_type).lower() == "morning" else TripType.AFTERNOON
+            # Reads first, before any add() (autoflush orders INSERTs by class, not by key).
+            problem = await self._planning_problem(
+                uow, driver, resolved_vehicle_id, target_date, ttype
+            )
+            if problem is not None:
+                raise problem
 
             trip_id = TripId(UlidGenerator().new_id())
-            ttype = (
-                TripType.MORNING
-                if str(trip_type).lower() == "morning"
-                else TripType.AFTERNOON
-            )
             trip = Trip.schedule(
                 id=trip_id,
                 organization_id=driver.organization_id,
@@ -528,6 +517,120 @@ class SelfServiceApplicationService:
                 [trip], str(driver.organization_id)
             )
             return self._trip_dto(trip, routes, vehicles)
+
+    async def _vehicle_for_my_trip(
+        self, uow: TransportOpsUnitOfWork, driver, route, vehicle_id: str | None
+    ) -> str:
+        # A route belongs to one explicit bus. Trip type describes the run and does not
+        # determine which routes are available to that bus.
+        allowed_vehicle_ids = sorted(await self._driver_vehicle_ids(uow, driver))
+        route_vehicle_id = str(route.vehicle_id) if route.vehicle_id is not None else None
+        if route_vehicle_id is None:
+            raise ValidationError(
+                "This route has no bus assigned. Ask the organization admin to assign one."
+            )
+        if vehicle_id and vehicle_id != route_vehicle_id:
+            raise AuthorizationError("This route is assigned to a different bus.")
+        resolved = vehicle_id or route_vehicle_id
+        if resolved not in allowed_vehicle_ids:
+            raise AuthorizationError("Driver may only create trips on buses they are assigned to.")
+        return resolved
+
+    async def _planning_problem(
+        self,
+        uow: TransportOpsUnitOfWork,
+        driver,
+        vehicle_id: str,
+        day: date,
+        trip_type: TripType,
+        *,
+        existing: list[Trip] | None = None,
+        closed: bool | None = None,
+    ) -> Exception | None:
+        """The same rules the office plans under (ADR-0052/0059): no trip in the past, none on a
+        closed day, none where the bus already has one that period (a cancelled one stands: a
+        cancellation is a decision), and none for a driver whose blocking documents lapsed."""
+        if day < self._today():
+            return ValidationError("A trip cannot be planned for a day that has passed.")
+        if closed is None:
+            closed = bool(await uow.closures.list_overlapping(day, day))
+        if closed:
+            return ConflictError("The organization is closed that day.")
+        trips = existing if existing is not None else await uow.trips.list_between(
+            day, day, vehicle_id=VehicleId(vehicle_id)
+        )
+        for t in trips:
+            if t.scheduled_date == day and str(t.vehicle_id) == vehicle_id and t.trip_type == trip_type:
+                return ConflictError("This bus already has a trip for that day and period.")
+        try:
+            await planning_compliance_warnings(uow, driver.staff_id, day, refuse_blocked=True)
+        except Exception as error:  # RuleViolationError: a blocking document is missing/expired
+            return error
+        return None
+
+    async def plan_my_week(
+        self,
+        principal: Principal,
+        *,
+        route_id: str,
+        days: list[date],
+        trip_types: list[str],
+        uow: TransportOpsUnitOfWork,
+    ) -> dict[str, list[dict[str, str]]]:
+        """Plan several days in one go. Each (day, period) is judged on its own: the ones that
+        are fine are created, the rest come back with the reason, nothing is silently dropped."""
+        async with uow:
+            driver = await self._driver(uow, principal)
+            route = await uow.routes.get(RouteId(route_id))
+            if route is None or str(route.organization_id) != str(driver.organization_id):
+                raise NotFoundError(f"Route {route_id} not found.")
+            if not days or not trip_types or len(days) > 31:
+                raise ValidationError("Choose between 1 and 31 days and at least one period.")
+            vehicle_id = await self._vehicle_for_my_trip(uow, driver, route, None)
+            wanted = sorted(set(days))
+            types = [
+                TripType.MORNING if str(t).lower() == "morning" else TripType.AFTERNOON
+                for t in dict.fromkeys(trip_types)
+            ]
+            existing = await uow.trips.list_between(
+                wanted[0], wanted[-1], vehicle_id=VehicleId(vehicle_id)
+            )
+            closures = await uow.closures.list_overlapping(wanted[0], wanted[-1])
+            plan: list[tuple[date, TripType]] = []
+            skipped: list[dict[str, str]] = []
+            for day in wanted:
+                closed = any(c.covers(day) for c in closures)
+                for ttype in types:
+                    problem = await self._planning_problem(
+                        uow, driver, vehicle_id, day, ttype, existing=existing, closed=closed
+                    )
+                    if problem is None:
+                        plan.append((day, ttype))
+                    else:
+                        skipped.append(
+                            {"date": day.isoformat(), "trip_type": ttype.value, "reason": str(problem)}
+                        )
+            created: list[dict[str, str]] = []
+            for day, ttype in plan:
+                trip = Trip.schedule(
+                    id=TripId(UlidGenerator().new_id()),
+                    organization_id=driver.organization_id,
+                    vehicle_id=VehicleId(vehicle_id),
+                    driver_id=driver.id,
+                    driver_organization_id=driver.organization_id,
+                    route_id=route.id,
+                    route_organization_id=route.organization_id,
+                    trip_type=ttype,
+                    scheduled_date=day,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.trips.add(trip)
+                uow.record_events(trip.pull_domain_events())
+                created.append({"date": day.isoformat(), "trip_type": ttype.value, "id": str(trip.id)})
+            if created:
+                await uow.commit()
+            return {"created": created, "skipped": skipped}
 
     # ---- crew -----------------------------------------------------------------------------
 
@@ -1033,6 +1136,167 @@ class SelfServiceApplicationService:
                 student.full_name if student is not None else None,
             )
 
+    # ---- a parent chooses where their child is picked up ----------------------------------------
+
+    async def my_student_stop_options(
+        self, principal: Principal, student_id: str, *, uow: TransportOpsUnitOfWork
+    ) -> dict[str, Any]:
+        """Where this child can be picked up: the shared stops of their route (names and order,
+        never another family's home stop, never coordinates), and the routes to pick from when the
+        child has none yet."""
+        async with uow:
+            parent, student = await self._own_child(uow, principal, student_id)
+            assignment = await uow.student_assignments.active_assignment_for_student(student.id)
+            route = (
+                await uow.routes.get(assignment.route_id)
+                if assignment is not None and assignment.route_id is not None
+                else None
+            )
+            options: dict[str, Any] = {
+                "student_id": str(student.id),
+                "route_id": str(route.id) if route else None,
+                "route_name": route.name if route else None,
+                "current_stop_id": str(assignment.pickup_stop_id)
+                if assignment is not None and assignment.pickup_stop_id
+                else None,
+                "stops": [],
+                "routes": [],
+            }
+            if route is not None:
+                options["stops"] = [
+                    {"id": str(s.id), "name": s.name, "sequence_no": s.sequence_no}
+                    for s in sorted(route.stops, key=lambda x: x.sequence_no)
+                    if not s.is_home or str(s.id) == options["current_stop_id"]
+                ]
+            else:
+                options["routes"] = [
+                    {"id": str(r.id), "name": r.name}
+                    for r in await uow.routes.list_all()
+                    if r.vehicle_id is not None
+                ]
+            return options
+
+    async def choose_my_student_stop(
+        self,
+        principal: Principal,
+        student_id: str,
+        *,
+        stop_id: str | None = None,
+        route_id: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        stop_name: str | None = None,
+        uow: TransportOpsUnitOfWork,
+    ) -> dict[str, Any]:
+        """Either an existing shared stop, or a new private one at the phone's location."""
+        if (stop_id is None) == (latitude is None or longitude is None):
+            raise ValidationError("Choose a stop, or share your location, not both and not neither.")
+        async with uow:
+            parent, student = await self._own_child(uow, principal, student_id)
+            assignment = await uow.student_assignments.active_assignment_for_student(student.id)
+            rid = (
+                str(assignment.route_id)
+                if assignment is not None and assignment.route_id is not None
+                else route_id
+            )
+            if rid is None:
+                raise ValidationError("Choose a route first.")
+            route = await uow.routes.get(RouteId(rid))
+            if route is None or str(route.organization_id) != str(student.organization_id):
+                raise NotFoundError("Route not found.")
+            if route.vehicle_id is None:
+                raise ValidationError("This route has no bus yet.")
+            if stop_id is not None:
+                stop = next((s for s in route.stops if str(s.id) == stop_id), None)
+                # A home stop of another family is indistinguishable from a missing one.
+                if stop is None or (
+                    stop.is_home
+                    and not (assignment is not None and str(assignment.pickup_stop_id) == stop_id)
+                ):
+                    raise NotFoundError("Stop not found.")
+                is_new = False
+            else:
+                name = (stop_name or "").strip() or f"Guriga {student.full_name}"
+                stop = route.add_stop(
+                    id=StopId(UlidGenerator().new_id()),
+                    name=name[:160],
+                    latitude=latitude,
+                    longitude=longitude,
+                    sequence_no=max([x.sequence_no for x in route.stops], default=0) + 1,
+                    geofence_radius_m=150,
+                    is_home=True,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.record_events(route.pull_domain_events())
+                uow.routes.flush_tracked_changes()
+                await uow._session.flush()
+                is_new = True
+            if assignment is not None and assignment.status == StudentAssignmentStatus.ACTIVE:
+                assignment.route_id = route.id
+                assignment.pickup_stop_id = stop.id
+                assignment.dropoff_stop_id = stop.id
+                assignment.updated_at = self._clock.now()
+            else:
+                assignment = StudentAssignment.assign(
+                    id=StudentAssignmentId(UlidGenerator().new_id()),
+                    organization_id=student.organization_id,
+                    student_id=student.id,
+                    student_organization_id=student.organization_id,
+                    route_id=route.id,
+                    route_organization_id=route.organization_id,
+                    pickup_stop_id=stop.id,
+                    dropoff_stop_id=stop.id,
+                    vehicle_id=route.vehicle_id,
+                    clock=self._clock,
+                    actor_id=principal.user_id,
+                )
+                uow.student_assignments.add(assignment)
+                uow.record_events(assignment.pull_domain_events())
+            uow.record_events(
+                [
+                    student_stop_chosen(
+                        student_id=str(student.id),
+                        organization_id=str(student.organization_id),
+                        route_id=str(route.id),
+                        stop_id=str(stop.id),
+                        vehicle_id=str(route.vehicle_id),
+                        is_new_stop=is_new,
+                        occurred_at=self._clock.now(),
+                        actor_id=principal.user_id,
+                    )
+                ]
+            )
+            await uow.commit()
+            return {"student_id": str(student.id), "route_id": str(route.id), "stop_id": str(stop.id), "stop_name": stop.name}
+
+    async def _own_child(self, uow: TransportOpsUnitOfWork, principal: Principal, student_id: str):
+        parent = await uow.parents.get_by_user_id(UserId(principal.user_id))
+        if parent is None or not _is_active_parent(parent):
+            raise NotFoundError("No Parent profile is linked to this account.")
+        links = await uow.student_parents.list_by_parent(parent.id)
+        if student_id not in {str(l.student_id) for l in links}:
+            raise NotFoundError(f"Student {student_id} is not linked to this parent.")
+        student = await uow.students.get(StudentId(student_id))
+        if student is None or str(student.organization_id) != str(parent.organization_id):
+            raise NotFoundError(f"Student {student_id} not found.")
+        return parent, student
+
+    async def stop_notice_context(
+        self, student_id: str, vehicle_id: str | None, *, uow: TransportOpsUnitOfWork
+    ) -> tuple[str | None, list[str]]:
+        """The child's name and the logins of the drivers on that bus today, to tell them."""
+        async with uow:
+            student = await uow.students.get(StudentId(student_id))
+            if student is None or vehicle_id is None:
+                return None, []
+            today = self._today()
+            crew = await uow.staff_assignments.list_between(
+                today, today, vehicle_id=VehicleId(vehicle_id)
+            )
+            drivers = await uow.drivers.list_by_staff_ids([str(c.staff_id) for c in crew])
+            return student.full_name, [str(d.user_id) for d in drivers if d.user_id]
+
     async def assign_student_stop(
         self,
         principal: Principal,
@@ -1045,6 +1309,9 @@ class SelfServiceApplicationService:
         geofence_radius_m: int = 500,
         uow: TransportOpsUnitOfWork,
     ) -> dict[str, Any]:
+        if principal.role not in (Role.DRIVER, Role.ORG_ADMIN):
+            # A parent chooses their own child's stop through `choose_my_student_stop`.
+            raise AuthorizationError("Only a driver or the organization admin may place a stop.")
         async with uow:
             driver = None
             if principal.role == Role.DRIVER:
@@ -1072,6 +1339,7 @@ class SelfServiceApplicationService:
                 longitude=longitude,
                 sequence_no=seq,
                 geofence_radius_m=geofence_radius_m or 500,
+                is_home=True,
                 clock=self._clock,
                 actor_id=principal.user_id,
             )

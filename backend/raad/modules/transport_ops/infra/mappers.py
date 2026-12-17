@@ -288,6 +288,7 @@ def stop_to_model(
     model.longitude = stop.longitude
     model.sequence_no = stop.sequence_no
     model.geofence_radius_m = stop.geofence_radius_m
+    model.is_home = stop.is_home
     return model
 
 
@@ -299,6 +300,7 @@ def model_to_stop(model: StopModel) -> Stop:
         longitude=model.longitude,
         sequence_no=model.sequence_no,
         geofence_radius_m=model.geofence_radius_m,
+        is_home=model.is_home,
     )
 
 

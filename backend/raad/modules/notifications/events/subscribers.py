@@ -650,6 +650,60 @@ class StudentAbsenceNotifier(EventProcessor):
             )
 
 
+class StudentStopChosenNotifier(EventProcessor):
+    """A parent set their child's pickup stop: the bus's driver is told, so they come to it."""
+
+    event_type = "StudentStopChosen"
+
+    def __init__(self, container: Container, fan_out: _NotificationFanOut | None = None) -> None:
+        self._container = container
+        self._fan_out = fan_out
+
+    async def process(self, event: DomainEvent) -> None:
+        student_id = event.aggregate_id
+        if not student_id:
+            return
+        name, driver_user_ids = await self._container.resolve(
+            SelfServiceApplicationService
+        ).stop_notice_context(
+            student_id,
+            event.payload.get("vehicle_id"),
+            uow=self._container.resolve(TransportOpsUnitOfWork),
+        )
+        if not driver_user_ids:
+            return
+        who = name or "A student"
+        title = f"New pickup stop: {who}"
+        body = (
+            f"{who}'s parent set a new pickup point. Open the route to see it."
+            if event.payload.get("is_new_stop")
+            else f"{who}'s parent chose a different stop. Open the route to see it."
+        )
+        data = {
+            "kind": "student_stop_chosen",
+            "audience": "driver",
+            "student_id": student_id,
+            "stop_id": event.payload.get("stop_id"),
+        }
+        for user_id in driver_user_ids:
+            await self._container.resolve(NotificationApplicationService).create_notification(
+                CreateNotificationCommand(
+                    organization_id=str(event.org_id),
+                    recipient_user_id=user_id,
+                    type="system",
+                    title=title,
+                    body=body,
+                    data=data,
+                    actor=SYSTEM_PRINCIPAL,
+                ),
+                uow=self._container.resolve(NotificationsUnitOfWork),
+            )
+            if self._fan_out:
+                await self._fan_out._dispatch_push(
+                    user_id=user_id, title=title, body=body, type="student_stop_chosen", data=data, trip_id=None
+                )
+
+
 class StaffCoverCreatedNotifier(EventProcessor):
     """ADR-0061: tells a substitute who can log in (a driver) that they are covering a bus.
     Other staff have no login, so there is nobody to tell."""
@@ -1007,6 +1061,7 @@ def register_notification_processors(
     registry.register(VehicleArrivedAtOrganizationNotifier(fan_out))
     registry.register(TripCancelledNotifier(container, fan_out=fan_out))
     registry.register(StudentAbsenceNotifier(container, fan_out=fan_out))
+    registry.register(StudentStopChosenNotifier(container, fan_out=fan_out))
     registry.register(StaffCoverCreatedNotifier(container, fan_out=fan_out))
     registry.register(StaffSelfReportedUnavailabilityNotifier(container, fan_out=fan_out))
     registry.register(SafetyAlertRaisedNotifier(container, fan_out=fan_out))

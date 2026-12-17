@@ -295,6 +295,17 @@ ALLOWED_UNDOCUMENTED_EXTRAS: list[tuple[str, str, str]] = [
         "/api/v1/me/students/{student_id}/absence",
         "Parent self-service absence reporting ('Yaa la soo marin') for today's active/scheduled trips",
     ),
+    (
+        "GET",
+        "/api/v1/me/students/{student_id}/stop-options",
+        "ADR-0067 - a parent's own child's pickup choices, shared stops only",
+    ),
+    (
+        "PUT",
+        "/api/v1/me/students/{student_id}/stop",
+        "ADR-0067 - a parent chooses their own child's pickup stop",
+    ),
+    ("POST", "/api/v1/me/trips/plan", "ADR-0067 - a driver plans several days in one go"),
     # /drivers has no corresponding row in API Contracts §4.3 at all (only Trip-level
     # PATCH /trips/{id}/driver is documented) — built anyway on Database Design §6.1's
     # unambiguous table ownership, flagged in transport_ops.api.routers's own module
