@@ -714,6 +714,12 @@ class Strings {
   String get absent => _('Maqan', 'Absent');
   String get markPresent => _('Xaadir', 'Boarded');
   String get markAbsent => _('Maqan', 'Absent');
+  String get peopleTitle => _('Ardayda & Waalidiinta', 'Students & parents');
+  String get peopleStudents => _('Ardayda', 'Students');
+  String get peopleParents => _('Waalidiinta', 'Parents');
+  String get search => _('Raadi', 'Search');
+  String peopleDisableConfirm(String n) => _('Ma damisaa $n?', 'Disable $n?');
+  String peopleActivateConfirm(String n) => _('Ma shidaa $n?', 'Re-activate $n?');
   String get chooseStopTitle => _('Joogsiga ilmaha', 'Pickup stop');
   String get chooseStopHint => _(
         'Dooro meel ka mid ah kuwa baska maraya, ama u isticmaal goobtaada hadda. Darawalka waa la ogeysiinayaa.',

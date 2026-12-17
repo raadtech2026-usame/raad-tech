@@ -10,6 +10,7 @@ import '../../shared/widgets.dart';
 import '../common/notifications_screen.dart';
 import '../common/profile_screen.dart';
 import '../parent/parent_screens.dart' show TripTile;
+import '../map/route_map.dart';
 import 'driver_plan_week.dart';
 import 'driver_self_service.dart';
 import 'driver_students_screen.dart';
@@ -441,6 +442,10 @@ class TripDetailScreen extends ConsumerWidget {
                 if (trip.isScheduled || trip.isInProgress) ...[
                   const SizedBox(height: 12),
                   TripActionButton(trip: trip),
+                ],
+                if (trip.isInProgress && d.stops.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  RouteMap(stops: d.stops),
                 ],
                 SectionTitle('${s.stops} (${d.stops.length})'),
                 SectionCard(

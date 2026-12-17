@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/strings.dart';
 import '../../shared/widgets.dart';
 import 'admin_data.dart';
+import 'admin_people_screen.dart';
 import 'admin_screens.dart';
 
 /// Pillar 4 & 5: Drivers, Staff & Bus Crew Assignment.
@@ -49,7 +50,16 @@ class _AdminStaffScreenState extends ConsumerState<AdminStaffScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(s.adminStaffManagementTitle),
-        actions: adminTopActions(context, ref, onRefresh: _refresh),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.groups_rounded),
+            tooltip: s.peopleTitle,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AdminPeopleScreen()),
+            ),
+          ),
+          ...adminTopActions(context, ref, onRefresh: _refresh),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.person_add_rounded),
