@@ -785,6 +785,37 @@ class ReopenPeriodRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=255)
 
 
+class SubmitPaymentNoticeRequest(BaseModel):
+    """The text of a mobile-money confirmation message, pasted or shared (ADR-0068)."""
+
+    text: str = Field(min_length=4, max_length=1000)
+    source: str = Field(default="share", pattern="^(share|manual|device)$")
+
+
+class AssignPaymentNoticeRequest(BaseModel):
+    parent_id: str = Field(min_length=26, max_length=26)
+
+
+class RejectPaymentNoticeRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=255)
+
+
+class PaymentNoticeResponse(BaseModel):
+    id: str
+    source: str
+    raw_text: str
+    amount: str | None
+    currency: str | None
+    sender_phone: str | None
+    reference: str | None
+    status: str
+    reason: str | None
+    parent_id: str | None
+    payment_count: int
+    received_at: datetime
+    duplicate: bool = False
+
+
 class ClosedPeriodResponse(BaseModel):
     period: str
     closed_at: datetime

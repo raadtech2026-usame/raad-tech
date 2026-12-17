@@ -373,6 +373,16 @@ class SqlAlchemyParentRepository(
         result = await self._session.execute(statement)
         return self._track(result.scalar_one_or_none())
 
+    async def list_by_phone(self, phone: str) -> list[Parent]:
+        statement = self._apply_scope(
+            select(ParentModel).where(
+                or_(ParentModel.phone == phone, ParentModel.alternate_phone == phone),
+                ParentModel.deleted_at.is_(None),
+            )
+        )
+        result = await self._session.execute(statement)
+        return [p for m in result.scalars() if (p := self._track(m)) is not None]
+
     async def get_by_phone(self, phone: str) -> Parent | None:
         statement = self._apply_scope(
             select(ParentModel).where(

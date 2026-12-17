@@ -38,6 +38,7 @@ from raad.core.pagination import (
 )
 from raad.modules.school_erp.domain.entities import (
     ClosedPeriod,
+    PaymentNotice,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -610,6 +611,26 @@ class ParentPaymentRepository(ABC):
     @abstractmethod
     async def currencies_between(self, *, start: date, end: date) -> set[str]:
         """The distinct currencies among exactly the payments the three sums above add up."""
+        raise NotImplementedError
+
+
+class PaymentNoticeRepository(ABC):
+    @abstractmethod
+    def add(self, notice: PaymentNotice) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get(self, notice_id: str) -> PaymentNotice | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_by_dedupe_key(
+        self, organization_id: str, dedupe_key: str
+    ) -> PaymentNotice | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_recent(self, *, status: str | None, limit: int) -> list[PaymentNotice]:
         raise NotImplementedError
 
 

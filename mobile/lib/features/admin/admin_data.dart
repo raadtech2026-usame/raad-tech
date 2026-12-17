@@ -956,6 +956,28 @@ class AdminRepository {
     await _client.post('/students', body: body);
   }
 
+  // --- Payment messages (ADR-0068) -----------------------------------------
+
+  Future<List<PaymentNotice>> paymentNotices({String? status}) async {
+    final q = status == null ? '' : '&status=$status';
+    final rows = await _client.getList('/school-finance/payment-notices?limit=100$q');
+    return rows.map(PaymentNotice.fromJson).toList();
+  }
+
+  /// Sends the text of a confirmation message. The server recognises the payment only when
+  /// nothing is in doubt; otherwise the notice comes back as `needs_review`.
+  Future<PaymentNotice> submitPaymentNotice(String text) async {
+    final json = await _client.post(
+      '/school-finance/payment-notices',
+      body: {'text': text, 'source': 'manual'},
+    );
+    return PaymentNotice.fromJson(json);
+  }
+
+  Future<void> rejectPaymentNotice(String id, String reason) async {
+    await _client.post('/school-finance/payment-notices/$id/reject', body: {'reason': reason});
+  }
+
   Future<void> updateStudentStatus(String id, String status) async {
     await _client.post('/students/$id/status', body: {'status': status});
   }
@@ -1431,6 +1453,46 @@ final adminDriversProvider = FutureProvider.autoDispose<List<AdminDriver>>(
 
 final adminParentsProvider = FutureProvider.autoDispose<List<AdminParent>>(
   (ref) => ref.watch(adminRepositoryProvider).parents(),
+);
+
+/// One mobile-money confirmation message and what the system did with it.
+class PaymentNotice {
+  final String id;
+  final String rawText;
+  final String? amount;
+  final String? currency;
+  final String? senderPhone;
+  final String status; // applied | needs_review | rejected
+  final String? reason;
+  final int paymentCount;
+  final bool duplicate;
+  const PaymentNotice({
+    required this.id,
+    required this.rawText,
+    required this.amount,
+    required this.currency,
+    required this.senderPhone,
+    required this.status,
+    required this.reason,
+    required this.paymentCount,
+    required this.duplicate,
+  });
+
+  factory PaymentNotice.fromJson(Map<String, dynamic> j) => PaymentNotice(
+    id: '${j['id']}',
+    rawText: '${j['raw_text'] ?? ''}',
+    amount: j['amount'] as String?,
+    currency: j['currency'] as String?,
+    senderPhone: j['sender_phone'] as String?,
+    status: '${j['status']}',
+    reason: j['reason'] as String?,
+    paymentCount: (j['payment_count'] as num?)?.toInt() ?? 0,
+    duplicate: j['duplicate'] == true,
+  );
+}
+
+final adminPaymentNoticesProvider = FutureProvider.autoDispose<List<PaymentNotice>>(
+  (ref) => ref.watch(adminRepositoryProvider).paymentNotices(),
 );
 
 final adminStudentsProvider = FutureProvider.autoDispose<List<AdminStudent>>(

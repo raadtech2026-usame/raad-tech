@@ -508,6 +508,9 @@ class ParentRepositoryInterfaceTests(unittest.TestCase):
                     None,
                 )
 
+            async def list_by_phone(self, phone: str):
+                return []
+
             async def get_by_phone(self, phone: str) -> Parent | None:
                 return next(
                     (

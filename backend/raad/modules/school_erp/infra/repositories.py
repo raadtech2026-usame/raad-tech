@@ -37,6 +37,7 @@ from raad.core.tenancy.scope import TenantRegionScope
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.domain.entities import (
     ClosedPeriod,
+    PaymentNotice,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -50,6 +51,7 @@ from raad.modules.school_erp.domain.entities import (
 )
 from raad.modules.school_erp.domain.repositories import (
     ClosedPeriodRepository,
+    PaymentNoticeRepository,
     ExpenseRepository,
     FeePlanRepository,
     FinanceTotals,
@@ -83,6 +85,8 @@ from raad.modules.school_erp.domain.value_objects import (
 from raad.modules.school_erp.infra.mappers import (
     closed_period_to_model,
     model_to_closed_period,
+    model_to_payment_notice,
+    payment_notice_to_model,
     expense_to_model,
     fee_plan_to_model,
     financial_category_to_model,
@@ -106,6 +110,7 @@ from raad.modules.school_erp.infra.mappers import (
 )
 from raad.modules.school_erp.infra.models import (
     ClosedPeriodModel,
+    PaymentNoticeModel,
     ExpenseModel,
     FeePlanModel,
     FinancialCategoryModel,
@@ -1576,6 +1581,56 @@ class SqlAlchemyClosedPeriodRepository(
             closed_period_to_model(item, existing=model)
 
 
+class SqlAlchemyPaymentNoticeRepository(
+    SqlAlchemyRepositoryBase[PaymentNoticeModel], PaymentNoticeRepository
+):
+    model = PaymentNoticeModel
+
+    def __init__(
+        self, session: AsyncSession, *, scope: TenantRegionScope | None = None
+    ) -> None:
+        super().__init__(session, scope=scope)
+        self._tracked: dict[str, tuple[PaymentNotice, PaymentNoticeModel]] = {}
+
+    def _track(self, model: PaymentNoticeModel) -> PaymentNotice:
+        item = model_to_payment_notice(model)
+        return self._tracked.setdefault(item.id, (item, model))[0]
+
+    def add(self, notice: PaymentNotice) -> None:
+        model = payment_notice_to_model(notice)
+        self._session.add(model)
+        self._tracked[notice.id] = (notice, model)
+
+    async def get(self, notice_id: str) -> PaymentNotice | None:
+        statement = self._apply_scope(select(self.model).where(self.model.id == notice_id))
+        model = (await self._session.execute(statement)).scalars().first()
+        return self._track(model) if model is not None else None
+
+    async def get_by_dedupe_key(
+        self, organization_id: str, dedupe_key: str
+    ) -> PaymentNotice | None:
+        statement = self._apply_scope(
+            select(self.model).where(
+                self.model.organization_id == organization_id,
+                self.model.dedupe_key == dedupe_key,
+            )
+        )
+        model = (await self._session.execute(statement)).scalars().first()
+        return self._track(model) if model is not None else None
+
+    async def list_recent(self, *, status: str | None, limit: int) -> list[PaymentNotice]:
+        statement = select(self.model)
+        if status:
+            statement = statement.where(self.model.status == status)
+        statement = self._apply_scope(statement).order_by(self.model.received_at.desc()).limit(limit)
+        result = await self._session.execute(statement)
+        return [self._track(m) for m in result.scalars()]
+
+    def flush_tracked_changes(self) -> None:
+        for item, model in self._tracked.values():
+            payment_notice_to_model(item, existing=model)
+
+
 class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
     """Concrete `SchoolErpUnitOfWork` (Backend LLD §8.2/§6.2). Constructs this module's six
     repositories once the session is open, and re-syncs every tracked aggregate's in-place
@@ -1594,6 +1649,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
     income: SqlAlchemyIncomeRepository
     expenses: SqlAlchemyExpenseRepository
     closed_periods: SqlAlchemyClosedPeriodRepository
+    payment_notices: SqlAlchemyPaymentNoticeRepository
     parent_billing_profiles: SqlAlchemyParentBillingProfileRepository
     student_billing_profiles: SqlAlchemyStudentBillingProfileRepository
     parent_invoices: SqlAlchemyParentInvoiceRepository
@@ -1614,6 +1670,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
         self.income = SqlAlchemyIncomeRepository(self.session, scope=self.scope)
         self.expenses = SqlAlchemyExpenseRepository(self.session, scope=self.scope)
         self.closed_periods = SqlAlchemyClosedPeriodRepository(self.session, scope=self.scope)
+        self.payment_notices = SqlAlchemyPaymentNoticeRepository(self.session, scope=self.scope)
         self.parent_billing_profiles = SqlAlchemyParentBillingProfileRepository(
             self.session, scope=self.scope
         )
@@ -1636,6 +1693,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
         self.income.flush_tracked_changes()
         self.expenses.flush_tracked_changes()
         self.closed_periods.flush_tracked_changes()
+        self.payment_notices.flush_tracked_changes()
         self.parent_billing_profiles.flush_tracked_changes()
         self.student_billing_profiles.flush_tracked_changes()
         self.parent_invoices.flush_tracked_changes()

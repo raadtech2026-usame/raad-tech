@@ -33,6 +33,7 @@ from raad.modules.billing.domain.value_objects import PlanId, PlanStatus
 from raad.modules.organization.application.ports import BillingProvisioningPort
 from raad.modules.platform_finance.application.ports import SubscriptionRevenuePort
 from raad.modules.school_erp.application.ports import (
+    ParentPhoneLookupPort,
     StudentTransportContext,
     StudentTransportContextPort,
 )
@@ -41,10 +42,22 @@ from raad.modules.transport_ops.application.ports import (
     TransportOpsUnitOfWork,
 )
 from raad.modules.transport_ops.application.services import (
+    ParentApplicationService,
     StudentAssignmentApplicationService,
 )
 
 logger = get_logger("raad.erp.adapters")
+
+
+class TransportOpsParentPhoneAdapter(ParentPhoneLookupPort):
+    """`school_erp` -> `transport_ops`: which active parents own a phone number (ADR-0068)."""
+
+    def __init__(self, parent_service: ParentApplicationService) -> None:
+        self._parents = parent_service
+
+    async def find_active_parent_ids(self, *, phone: str, uow: TransportOpsUnitOfWork) -> list[str]:
+        found = await self._parents.find_active_parents_by_phone(phone, uow=uow)
+        return sorted({p.id for p in found})
 
 
 class TransportOpsStudentContextAdapter(StudentTransportContextPort):

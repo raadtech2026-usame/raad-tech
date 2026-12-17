@@ -714,6 +714,19 @@ class Strings {
   String get absent => _('Maqan', 'Absent');
   String get markPresent => _('Xaadir', 'Boarded');
   String get markAbsent => _('Maqan', 'Absent');
+  String get noticesTitle => _('Fariimaha lacagta', 'Payment messages');
+  String get noticesHint => _(
+    'Ku dheji fariinta xaqiijinta lacagta (EVC/Zaad/Sahal). Nidaamku wuxuu u kaydinayaa waalidka lambarkiisa.',
+    'Paste the money confirmation message (EVC/Zaad/Sahal). RAAD matches the sender\'s number to a parent.',
+  );
+  String get noticesSend => _('Dir fariinta', 'Send message');
+  String get noticesEmpty => _('Weli fariin ma jirto', 'No messages yet');
+  String get noticesApplied => _('La diiwaangeliyay', 'Recorded');
+  String get noticesReview => _('Dib u eeg', 'Needs review');
+  String get noticesRejected => _('La diiday', 'Rejected');
+  String get noticesDuplicate => _('Fariintan hore ayaa loo helay', 'This message was already received');
+  String get noticesReject => _('Ma aha lacag iskuulka ah', 'Not a school payment');
+  String get noticesRejectReason => _('Sababta (loo baahan yahay)', 'Reason (required)');
   String get peopleTitle => _('Ardayda & Waalidiinta', 'Students & parents');
   String get peopleStudents => _('Ardayda', 'Students');
   String get peopleParents => _('Waalidiinta', 'Parents');

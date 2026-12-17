@@ -24,6 +24,7 @@ exposure ADR-0039 §7 had to clean up.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -45,11 +46,16 @@ from raad.interfaces.http.deps import (
 )
 from raad.interfaces.http.pagination import OffsetPageResponse, to_offset_page_response
 from raad.modules.school_erp.api.deps import (
+    get_payment_notice_service,
     get_parent_finance_service,
     get_school_erp_service,
     get_school_erp_uow,
 )
 from raad.modules.school_erp.api.schemas import (
+    AssignPaymentNoticeRequest,
+    PaymentNoticeResponse,
+    RejectPaymentNoticeRequest,
+    SubmitPaymentNoticeRequest,
     BulkRecordBusPaymentsRequest,
     BulkRecordBusPaymentsResponse,
     DriverFinanceCurrencyTotalsResponse,
@@ -142,6 +148,7 @@ from raad.modules.school_erp.application.commands import (
     VoidParentPaymentCommand,
     VoidStudentPaymentCommand,
 )
+from raad.modules.school_erp.application.payment_notices import PaymentNoticeApplicationService
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.application.queries import (
     ExpenseDTO,
@@ -2007,6 +2014,97 @@ def my_invoices_response(dto: MyInvoicesDTO) -> MyInvoicesResponse:
 # ==================================================================================================
 # Closed months (ADR-0065)
 # ==================================================================================================
+
+
+# ==================================================================================================
+# Payment messages (ADR-0068)
+# ==================================================================================================
+
+
+@school_finance_router.post(
+    "/payment-notices",
+    response_model=PaymentNoticeResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit a mobile-money confirmation message",
+    description=(
+        "Reads the message, finds the one parent who owns the sender's number and, only when the "
+        "amount fits what that parent owes, records the payment on their oldest unpaid invoices. "
+        "Anything doubtful is kept as `needs_review`. Sending the same message again returns the "
+        "first result with `duplicate=true`."
+    ),
+)
+async def submit_payment_notice(
+    body: SubmitPaymentNoticeRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.payment_notices.manage"))
+    ),
+    service: PaymentNoticeApplicationService = Depends(get_payment_notice_service),
+    school_erp_uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+    transport_ops_uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> PaymentNoticeResponse:
+    dto = await service.submit(
+        text=body.text, source=body.source, actor=principal,
+        school_erp_uow=school_erp_uow, transport_ops_uow=transport_ops_uow,
+    )
+    return PaymentNoticeResponse(**asdict(dto))
+
+
+@school_finance_router.get(
+    "/payment-notices",
+    response_model=list[PaymentNoticeResponse],
+    summary="List recent payment messages",
+)
+async def list_payment_notices(
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(needs_review|applied|rejected)$"),
+    limit: int = Query(default=50, ge=1, le=200),
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.payment_notices.list"))
+    ),
+    service: PaymentNoticeApplicationService = Depends(get_payment_notice_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> list[PaymentNoticeResponse]:
+    items = await service.list_notices(status=status_filter, limit=limit, actor=principal, uow=uow)
+    return [PaymentNoticeResponse(**asdict(i)) for i in items]
+
+
+@school_finance_router.post(
+    "/payment-notices/{notice_id}/assign",
+    response_model=PaymentNoticeResponse,
+    summary="Apply a held message to a parent chosen by a person",
+)
+async def assign_payment_notice(
+    notice_id: str,
+    body: AssignPaymentNoticeRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.payment_notices.manage"))
+    ),
+    service: PaymentNoticeApplicationService = Depends(get_payment_notice_service),
+    school_erp_uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+    transport_ops_uow: TransportOpsUnitOfWork = Depends(get_transport_ops_uow),
+) -> PaymentNoticeResponse:
+    dto = await service.assign_to_parent(
+        notice_id=notice_id, parent_id=body.parent_id, actor=principal,
+        school_erp_uow=school_erp_uow, transport_ops_uow=transport_ops_uow,
+    )
+    return PaymentNoticeResponse(**asdict(dto))
+
+
+@school_finance_router.post(
+    "/payment-notices/{notice_id}/reject",
+    response_model=PaymentNoticeResponse,
+    summary="Mark a held message as not a payment for this school",
+)
+async def reject_payment_notice(
+    notice_id: str,
+    body: RejectPaymentNoticeRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.payment_notices.manage"))
+    ),
+    service: PaymentNoticeApplicationService = Depends(get_payment_notice_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> PaymentNoticeResponse:
+    dto = await service.reject(notice_id=notice_id, reason=body.reason, actor=principal, uow=uow)
+    return PaymentNoticeResponse(**asdict(dto))
 
 
 @school_finance_router.get(

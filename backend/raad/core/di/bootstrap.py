@@ -150,6 +150,7 @@ from raad.modules.transport_ops.infra.repositories import (
 )
 from raad.modules.billing.application.ports import BillingUnitOfWork, PaymentProviderPort
 from raad.modules.billing.application.services import BillingApplicationService
+from raad.modules.school_erp.application.payment_notices import PaymentNoticeApplicationService
 from raad.modules.school_erp.application.ports import (
     SchoolErpUnitOfWork,
     StudentTransportContextPort,
@@ -185,6 +186,7 @@ from raad.modules.transport_ops.application.self_service import SelfServiceAppli
 from raad.core.di.safety_adapters import BrokerDeviceCommandAdapter, TransportOpsActiveTripAdapter
 from raad.modules.tracking.application.safety_services import SafetyAlertApplicationService
 from raad.core.di.erp_adapters import (
+    TransportOpsParentPhoneAdapter,
     BillingOnboardingAdapter,
     BillingSubscriptionRevenueAdapter,
     TransportOpsStudentBillingAdapter,
@@ -1154,6 +1156,17 @@ def build_container(settings: Settings) -> Container:
                 transport_context=container.try_resolve(StudentTransportContextPort),
                 # ADR-0047: student- and vehicle-level finance name students across families.
                 student_service=container.resolve(StudentApplicationService),
+            ),
+        )
+        container.bind_singleton(
+            PaymentNoticeApplicationService,
+            PaymentNoticeApplicationService(
+                clock=container.resolve(Clock),
+                id_generator=container.resolve(IdGenerator),
+                finance=container.resolve(ParentFinanceApplicationService),
+                parent_phones=TransportOpsParentPhoneAdapter(
+                    container.resolve(ParentApplicationService)
+                ),
             ),
         )
 

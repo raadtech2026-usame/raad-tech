@@ -22,6 +22,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from raad.core.db.unit_of_work import UnitOfWork
+from raad.modules.transport_ops.application.ports import TransportOpsUnitOfWork
 from raad.modules.school_erp.domain.repositories import (
     ClosedPeriodRepository,
     ExpenseRepository,
@@ -31,6 +32,7 @@ from raad.modules.school_erp.domain.repositories import (
     ParentBillingProfileRepository,
     ParentInvoiceRepository,
     ParentPaymentRepository,
+    PaymentNoticeRepository,
     StudentBillingProfileRepository,
     StudentInvoiceRepository,
     StudentPaymentRepository,
@@ -68,6 +70,17 @@ class StudentTransportContextPort(ABC):
         raise NotImplementedError
 
 
+class ParentPhoneLookupPort(ABC):
+    """Which active parents own a phone number (ADR-0068). `school_erp` cannot read
+    `transport_ops` tables; the adapter in `core/di/erp_adapters.py` asks that module's own
+    application service. More than one id means the number is ambiguous, and the caller must
+    never pick one."""
+
+    @abstractmethod
+    async def find_active_parent_ids(self, *, phone: str, uow: "TransportOpsUnitOfWork") -> list[str]:
+        raise NotImplementedError
+
+
 class SchoolErpUnitOfWork(UnitOfWork):
     """Bundles this module's six repositories onto one transaction boundary.
 
@@ -85,6 +98,7 @@ class SchoolErpUnitOfWork(UnitOfWork):
     expenses: ExpenseRepository
     #: ADR-0065: months whose books are closed.
     closed_periods: ClosedPeriodRepository
+    payment_notices: PaymentNoticeRepository
     #: ADR-0042: the real Parent-facing billing aggregates. `student_invoices`/`student_payments`
     #: above are unmodified and remain the historical record (ADR-0042 decision 2).
     parent_billing_profiles: ParentBillingProfileRepository

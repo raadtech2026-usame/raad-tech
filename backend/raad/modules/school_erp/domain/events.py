@@ -887,3 +887,39 @@ def period_reopened(
         occurred_at=occurred_at,
         payload={"period": period, "reason": reason, "actor_id": actor_id},
     )
+
+
+def payment_notice_received(
+    *, notice_id: str, organization_id: str, source: str, occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    """Ids and the channel only: the message text, the sender's number and the amount stay on
+    the notice row and never enter an event."""
+    return _new_event(
+        event_type="school_erp.payment_notice_received",
+        aggregate_type="PaymentNotice",
+        aggregate_id=notice_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={"source": source, "actor_id": actor_id},
+    )
+
+
+def payment_notice_resolved(
+    *, notice_id: str, organization_id: str, status: str, parent_id: str | None,
+    payment_count: int, occurred_at: datetime, actor_id: str | None,
+) -> DomainEvent:
+    return _new_event(
+        event_type="school_erp.payment_notice_resolved",
+        aggregate_type="PaymentNotice",
+        aggregate_id=notice_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={
+            "status": status,
+            "parent_id": parent_id,
+            "payment_count": payment_count,
+            "actor_id": actor_id,
+        },
+    )
+

@@ -121,6 +121,9 @@ class _InMemoryParents:
     async def get(self, parent_id):
         return self.by_id.get(str(parent_id))
 
+    async def list_by_phone(self, phone: str):
+        return []
+
     async def get_by_phone(self, phone: str):
         for p in self.by_id.values():
             if p.phone and str(p.phone) == phone:

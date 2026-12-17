@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/strings.dart';
 import '../../shared/widgets.dart';
 import 'admin_data.dart';
+import 'admin_payment_notices_screen.dart';
 import 'admin_screens.dart';
 
 /// Pillar 1: School ERP Finance (Parent-Centric Billing & Payment Collection).
@@ -107,7 +108,16 @@ class _AdminFinanceScreenState extends ConsumerState<AdminFinanceScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(s.adminFinanceOverviewTitle),
-        actions: adminTopActions(context, ref, onRefresh: _refresh),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.sms_outlined),
+            tooltip: s.noticesTitle,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AdminPaymentNoticesScreen()),
+            ),
+          ),
+          ...adminTopActions(context, ref, onRefresh: _refresh),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add_card_rounded),

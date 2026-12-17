@@ -2088,3 +2088,117 @@ class ClosedPeriod(_AggregateRoot):
                 occurred_at=self.reopened_at, actor_id=actor_id,
             )
         )
+
+
+class PaymentNotice(_AggregateRoot):
+    """A mobile-money confirmation message received for the school (ADR-0068).
+
+    `needs_review` until a person, or the matching rule, ties it to a parent and the payments it
+    produced; `applied` and `rejected` are final. The raw text stays here; it is never copied into
+    an event.
+    """
+
+    def __init__(
+        self,
+        *,
+        id: str,
+        organization_id: OrganizationId,
+        source: str,
+        raw_text: str,
+        dedupe_key: str,
+        amount: Decimal | None,
+        currency: str | None,
+        sender_phone: str | None,
+        reference: str | None,
+        status: str,
+        reason: str | None,
+        parent_id: str | None,
+        payment_ids: list[str],
+        received_at: datetime,
+    ) -> None:
+        super().__init__()
+        self.id = id
+        self.organization_id = organization_id
+        self.source = source
+        self.raw_text = raw_text
+        self.dedupe_key = dedupe_key
+        self.amount = amount
+        self.currency = currency
+        self.sender_phone = sender_phone
+        self.reference = reference
+        self.status = status
+        self.reason = reason
+        self.parent_id = parent_id
+        self.payment_ids = payment_ids
+        self.received_at = received_at
+
+    @classmethod
+    def receive(
+        cls,
+        *,
+        id: str,
+        organization_id: OrganizationId,
+        source: str,
+        raw_text: str,
+        dedupe_key: str,
+        amount: Decimal | None,
+        currency: str | None,
+        sender_phone: str | None,
+        reference: str | None,
+        received_at: datetime,
+        clock: Clock,
+        actor_id: str | None = None,
+    ) -> "PaymentNotice":
+        text = raw_text.strip()
+        if not text:
+            raise DomainError("A payment message cannot be empty")
+        if len(text) > 1000:
+            raise DomainError("A payment message is at most 1000 characters")
+        notice = cls(
+            id=id, organization_id=organization_id, source=source, raw_text=text,
+            dedupe_key=dedupe_key, amount=amount, currency=currency, sender_phone=sender_phone,
+            reference=reference, status="needs_review", reason=None, parent_id=None,
+            payment_ids=[], received_at=received_at,
+        )
+        notice._record(
+            erp_events.payment_notice_received(
+                notice_id=id, organization_id=str(organization_id), source=source,
+                occurred_at=clock.now(), actor_id=actor_id,
+            )
+        )
+        return notice
+
+    def hold_for_review(self, reason: str) -> None:
+        if self.status != "needs_review":
+            raise ConflictError("This payment message is already settled")
+        self.reason = reason[:255]
+
+    def apply(self, *, parent_id: str, payment_ids: list[str], clock: Clock, actor_id: str | None) -> None:
+        if self.status != "needs_review":
+            raise ConflictError("This payment message is already settled")
+        if not payment_ids:
+            raise DomainError("Nothing was paid, so there is nothing to apply")
+        self.status = "applied"
+        self.reason = None
+        self.parent_id = parent_id
+        self.payment_ids = list(payment_ids)
+        self._record(
+            erp_events.payment_notice_resolved(
+                notice_id=self.id, organization_id=str(self.organization_id), status="applied",
+                parent_id=parent_id, payment_count=len(payment_ids),
+                occurred_at=clock.now(), actor_id=actor_id,
+            )
+        )
+
+    def reject(self, *, reason: str | None, clock: Clock, actor_id: str | None) -> None:
+        if self.status != "needs_review":
+            raise ConflictError("This payment message is already settled")
+        self.status = "rejected"
+        self.reason = _require_void_reason(reason)
+        self._record(
+            erp_events.payment_notice_resolved(
+                notice_id=self.id, organization_id=str(self.organization_id), status="rejected",
+                parent_id=None, payment_count=0, occurred_at=clock.now(), actor_id=actor_id,
+            )
+        )
+

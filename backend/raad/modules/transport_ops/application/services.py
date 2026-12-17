@@ -880,6 +880,14 @@ class ParentApplicationService:
             parent = await self._get_parent_or_raise(uow, query.parent_id)
             return parent_to_dto(parent)
 
+    async def find_active_parents_by_phone(
+        self, phone: str, *, uow: TransportOpsUnitOfWork
+    ) -> list[ParentDTO]:
+        """Active parents (in the caller's organization) owning this exact phone number."""
+        async with uow:
+            parents = await uow.parents.list_by_phone(phone)
+            return [parent_to_dto(p) for p in parents if p.status.value == "active"]
+
     async def get_parent_by_user_id(
         self, user_id: str, *, uow: TransportOpsUnitOfWork
     ) -> ParentDTO | None:

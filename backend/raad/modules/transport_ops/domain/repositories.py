@@ -194,6 +194,12 @@ class ParentRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def list_by_phone(self, phone: str) -> list[Parent]:
+        """Every parent in the caller's organization whose phone or alternate phone is exactly
+        `phone` (payment recognition must see an ambiguous number, not just the first match)."""
+        raise NotImplementedError
+
+    @abstractmethod
     async def get_by_phone(self, phone: str) -> Parent | None:
         """Finds an active/existing parent in the caller's scoped organization by exact phone."""
         raise NotImplementedError

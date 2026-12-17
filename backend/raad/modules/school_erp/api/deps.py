@@ -10,6 +10,7 @@ from fastapi import Depends
 from raad.core.di.container import Container
 from raad.core.tenancy.scope import TenantRegionScope
 from raad.interfaces.http.deps import get_container, get_scope
+from raad.modules.school_erp.application.payment_notices import PaymentNoticeApplicationService
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.application.services import (
     ParentFinanceApplicationService,
@@ -40,6 +41,12 @@ def get_school_erp_service(
     container: Container = Depends(get_container),
 ) -> SchoolErpApplicationService:
     return container.resolve(SchoolErpApplicationService)
+
+
+def get_payment_notice_service(
+    container: Container = Depends(get_container),
+) -> PaymentNoticeApplicationService:
+    return container.resolve(PaymentNoticeApplicationService)
 
 
 def get_parent_finance_service(

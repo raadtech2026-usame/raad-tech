@@ -1,6 +1,8 @@
 # ADR-0068: Recognising parents' mobile-money payments automatically
 
-Status: **Proposed**: design only, nothing built. Needs two decisions from the user (below).
+Status: **Proposed**. The matching engine and channel A (paste) are **built (2026-12-17)** ahead of the
+user's two decisions below, because they need no SMS permission and no provider samples; channel C and
+provider-specific parsers remain undone.
 
 ## Context
 Parents pay the school by sending mobile money (EVC Plus, Zaad, Sahal) to the school's number. Today
@@ -62,3 +64,20 @@ Build the *matching engine* now; feed it through the least risky channel first.
 New table `erp_payment_notices` and three permissions in a migration; no change to the parent app.
 The public app's permission list stays free of SMS access. Until real samples exist the engine runs
 generic parsing and sends nearly everything to review, which is the intended safe behaviour.
+
+## Implemented (2026-12-17)
+- `erp_payment_notices` (migration `c0d1e2f3a4b5`), permissions `school_erp.payment_notices.list`
+  (org_admin, RAAD staff) and `.manage` (org_admin only).
+- `POST/GET /school-finance/payment-notices`, `POST .../{id}/assign` (a person picks the parent) and
+  `POST .../{id}/reject`. The mobile Org Admin finance screen has a "Payment messages" screen that pastes
+  the text and lists results. **The assign step has no mobile screen yet** (web/another pass); a held
+  notice can be rejected from mobile.
+- The phone lookup goes through `ParentPhoneLookupPort` (adapter in `core/di/erp_adapters.py`) using
+  `transport_ops`' own application service; it matches `phone` and `alternate_phone`, active parents only.
+- Duplicate guard: the provider reference when one is labelled, else a hash of the normalised text, unique
+  per organization; each recorded payment carries an idempotency key derived from notice + invoice.
+- **Not built:** Android "share to RAAD" (needs an intent filter and a share-receiving plugin, a new
+  dependency that needs approval), automatic SMS/notification reading, provider-specific parsers.
+- **Verified:** unit tests for parsing and the matching rule, and PostgreSQL tests for storage and the
+  duplicate guard. **Not verified:** a full pay-through against real parent invoices over HTTP, and any real
+  provider message.

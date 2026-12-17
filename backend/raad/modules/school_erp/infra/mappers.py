@@ -17,11 +17,14 @@ already, so `_money_in` only normalises the rare `None`/int case; nothing here e
 
 from __future__ import annotations
 
+import json
+
 from datetime import datetime
 from decimal import Decimal
 
 from raad.modules.school_erp.domain.entities import (
     ClosedPeriod,
+    PaymentNotice,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -67,6 +70,7 @@ from raad.modules.school_erp.domain.value_objects import (
 )
 from raad.modules.school_erp.infra.models import (
     ClosedPeriodModel,
+    PaymentNoticeModel,
     ExpenseModel,
     FeePlanModel,
     FinancialCategoryModel,
@@ -618,6 +622,45 @@ def closed_period_to_model(
     model.reopened_at = _to_naive_utc(closed.reopened_at) if closed.reopened_at else None
     model.reopened_reason = closed.reopened_reason
     return model
+
+
+def payment_notice_to_model(
+    notice: PaymentNotice, *, existing: PaymentNoticeModel | None = None
+) -> PaymentNoticeModel:
+    model = existing if existing is not None else PaymentNoticeModel(id=notice.id)
+    model.organization_id = str(notice.organization_id)
+    model.source = notice.source
+    model.raw_text = notice.raw_text
+    model.dedupe_key = notice.dedupe_key
+    model.amount = notice.amount
+    model.currency = notice.currency
+    model.sender_phone = notice.sender_phone
+    model.reference = notice.reference
+    model.status = notice.status
+    model.reason = notice.reason
+    model.parent_id = notice.parent_id
+    model.payment_ids_json = json.dumps(notice.payment_ids)
+    model.received_at = _to_naive_utc(notice.received_at)
+    return model
+
+
+def model_to_payment_notice(model: PaymentNoticeModel) -> PaymentNotice:
+    return PaymentNotice(
+        id=_char(model.id),
+        organization_id=OrganizationId(_char(model.organization_id)),
+        source=model.source,
+        raw_text=model.raw_text,
+        dedupe_key=model.dedupe_key,
+        amount=model.amount,
+        currency=_char(model.currency),
+        sender_phone=model.sender_phone,
+        reference=model.reference,
+        status=model.status,
+        reason=model.reason,
+        parent_id=_char(model.parent_id),
+        payment_ids=list(json.loads(model.payment_ids_json or "[]")),
+        received_at=model.received_at,
+    )
 
 
 def model_to_closed_period(model: ClosedPeriodModel) -> ClosedPeriod:

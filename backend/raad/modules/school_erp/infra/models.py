@@ -515,6 +515,30 @@ class StudentBillingProfileModel(AuditedTableMixin, Base):
     )
 
 
+class PaymentNoticeModel(AuditedTableMixin, Base):
+    __tablename__ = "erp_payment_notices"
+
+    organization_id: Mapped[str] = mapped_column(CHAR(26), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(VARCHAR(16), nullable=False)
+    raw_text: Mapped[str] = mapped_column(VARCHAR(1000), nullable=False)
+    # VARCHAR, not CHAR: CHAR(n) blank-pads on read (Permanent Engineering Lesson).
+    dedupe_key: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    amount: Mapped[Decimal | None] = mapped_column(DECIMAL(12, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    sender_phone: Mapped[str | None] = mapped_column(VARCHAR(20), nullable=True)
+    reference: Mapped[str | None] = mapped_column(VARCHAR(40), nullable=True)
+    status: Mapped[str] = mapped_column(VARCHAR(16), nullable=False)
+    reason: Mapped[str | None] = mapped_column(VARCHAR(255), nullable=True)
+    parent_id: Mapped[str | None] = mapped_column(CHAR(26), nullable=True)
+    payment_ids_json: Mapped[str] = mapped_column(VARCHAR(600), nullable=False, default="[]")
+    received_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+    __table_args__ = (
+        Index("ux_erp_payment_notices__org_dedupe", "organization_id", "dedupe_key", unique=True),
+        Index("ix_erp_payment_notices__org_status", "organization_id", "status"),
+    )
+
+
 class ClosedPeriodModel(AuditedTableMixin, Base):
     __tablename__ = "erp_closed_periods"
 
