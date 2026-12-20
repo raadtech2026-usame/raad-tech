@@ -38,6 +38,7 @@ from raad.modules.reporting.application.catalog import (
     ReportRequest,
 )
 from raad.modules.reporting.application.report_table import ReportTable
+from raad.modules.school_erp.application.daily_fares import VehicleDailyFareApplicationService
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.application.services import (
     ParentFinanceApplicationService,
@@ -946,6 +947,54 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             metadata={"Invoices with receivable": str(len(receivable_invoices))},
             numeric_columns=[3, 4, 5],
             total_row=["TOTAL RECEIVABLES", "", "", "", "", f"{total:.2f}", ""],
+        )
+
+    async def daily_fares_report(request: ReportRequest) -> ReportTable:
+        """ADR-0070: each daily bus's expected fare against what it collected, with the days
+        that are missing. Collected is the ordinary `daily_vehicle` income (nothing is stored
+        twice); the shortfall is summed per day so one generous day never hides a missed one."""
+        uow = _scoped(container, SchoolErpUnitOfWork, request)
+        start, end = _window(request)
+        report = await container.resolve(VehicleDailyFareApplicationService).report(
+            organization_id=request.organization_id or "",
+            start=start,
+            end=end,
+            vehicle_id=request.vehicle_id,
+            include_days=False,
+            actor=request.principal,
+            uow=uow,
+        )
+        names = await _vehicle_names(
+            container, request, {v.vehicle_id for v in report.vehicles}
+        )
+        rows = [
+            [
+                _vehicle_label(names, v.vehicle_id),
+                v.expected_days,
+                v.collected_days,
+                v.partial_days,
+                v.missing_days,
+                v.off_days + v.closed_days,
+                v.expected_amount,
+                v.collected_amount,
+                v.shortfall_amount,
+            ]
+            for v in report.vehicles
+        ]
+        return ReportTable(
+            title="Daily Bus Collection Report",
+            subtitle=f"Expected against collected, {start.isoformat()} to {end.isoformat()}",
+            headers=[
+                "Vehicle", "Expected days", "Collected days", "Partial days", "Missing days",
+                "Days off", "Expected", "Collected", "Missing amount",
+            ],
+            rows=rows,
+            metadata={
+                "Expected": report.expected_amount,
+                "Collected": report.collected_amount,
+                "Missing amount": report.shortfall_amount,
+                "Currency": report.currency or "—",
+            },
         )
 
     async def income_report(request: ReportRequest) -> ReportTable:
@@ -2134,6 +2183,16 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             build=receivables_report,
             roles=_ORG_ROLES,
             accepts=("period", "vehicle_id", "parent_id", "status"),
+            category="financial",
+        ),
+        ReportDefinition(
+            key="org.daily_fares",
+            title="Daily Bus Collection Report",
+            description="Daily buses: expected fare against collected, with the days missed.",
+            scope="organization",
+            build=daily_fares_report,
+            roles=_ORG_ROLES,
+            accepts=("start", "end", "vehicle_id"),
             category="financial",
         ),
         ReportDefinition(

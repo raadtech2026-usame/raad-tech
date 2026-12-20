@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import json
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from raad.modules.school_erp.domain.entities import (
     ClosedPeriod,
+    DailyFareOffDay,
+    DailyFareRate,
     PaymentNotice,
+    VehicleDailyFare,
     Expense,
     FeePlan,
     FinancialCategory,
@@ -70,6 +73,7 @@ from raad.modules.school_erp.domain.value_objects import (
 )
 from raad.modules.school_erp.infra.models import (
     ClosedPeriodModel,
+    VehicleDailyFareModel,
     PaymentNoticeModel,
     ExpenseModel,
     FeePlanModel,
@@ -671,4 +675,45 @@ def model_to_closed_period(model: ClosedPeriodModel) -> ClosedPeriod:
         closed_at=model.closed_at,
         reopened_at=model.reopened_at,
         reopened_reason=model.reopened_reason,
+    )
+
+
+def vehicle_daily_fare_to_model(
+    fare: VehicleDailyFare, *, existing: VehicleDailyFareModel | None = None
+) -> VehicleDailyFareModel:
+    model = existing if existing is not None else VehicleDailyFareModel(id=fare.id)
+    model.organization_id = str(fare.organization_id)
+    model.vehicle_id = str(fare.vehicle_id)
+    model.currency = fare.currency
+    model.rates_json = json.dumps(
+        [
+            {"from": r.effective_from.isoformat(), "fee": str(r.daily_fee), "days": list(r.weekdays)}
+            for r in fare.rates
+        ]
+    )
+    model.off_days_json = json.dumps(
+        [
+            {"day": o.day.isoformat(), "reason": o.reason, "note": o.note}
+            for o in sorted(fare.off_days.values(), key=lambda o: o.day)
+        ]
+    )
+    model.ended_on = fare.ended_on
+    return model
+
+
+def model_to_vehicle_daily_fare(model: VehicleDailyFareModel) -> VehicleDailyFare:
+    return VehicleDailyFare(
+        id=_char(model.id),
+        organization_id=OrganizationId(_char(model.organization_id)),
+        vehicle_id=VehicleId(_char(model.vehicle_id)),
+        currency=_char(model.currency),
+        rates=[
+            DailyFareRate(date.fromisoformat(r["from"]), Decimal(r["fee"]), tuple(r["days"]))
+            for r in json.loads(model.rates_json or "[]")
+        ],
+        off_days=[
+            DailyFareOffDay(date.fromisoformat(o["day"]), o["reason"], o.get("note"))
+            for o in json.loads(model.off_days_json or "[]")
+        ],
+        ended_on=model.ended_on,
     )

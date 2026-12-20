@@ -819,3 +819,84 @@ class PaymentNoticeResponse(BaseModel):
 class ClosedPeriodResponse(BaseModel):
     period: str
     closed_at: datetime
+
+
+# ---- Daily-fare buses (ADR-0070) -------------------------------------------------------------
+
+
+class SetDailyFareRequest(_MoneyValidatingModel):
+    MONEY_FIELDS: ClassVar[tuple[str, ...]] = ("daily_fee",)
+
+    organization_id: str | None = None
+    daily_fee: MoneyStr
+    currency: CurrencyStr
+    weekdays: list[int] = Field(
+        min_length=1, max_length=7, description="Working days: Monday = 0 ... Sunday = 6."
+    )
+    effective_from: date = Field(
+        description="The fare applies from this day. Earlier days keep the fare they had."
+    )
+
+
+class MarkOffDayRequest(BaseModel):
+    organization_id: str | None = None
+    day: date
+    reason: str = Field(pattern="^(technical|holiday|other)$")
+    note: str | None = Field(default=None, max_length=120)
+
+
+class StopDailyFareRequest(BaseModel):
+    organization_id: str | None = None
+    ends_on: date
+
+
+class OffDayResponse(BaseModel):
+    day: date
+    reason: str
+    note: str | None
+
+
+class DailyFareResponse(BaseModel):
+    vehicle_id: str
+    currency: str
+    daily_fee: str | None
+    weekdays: list[int]
+    effective_from: date | None
+    ended_on: date | None
+    upcoming_effective_from: date | None
+    upcoming_daily_fee: str | None
+    off_days: list[OffDayResponse]
+
+
+class DailyFareDayResponse(BaseModel):
+    day: date
+    status: str
+    expected: str
+    collected: str
+    off_reason: str | None
+
+
+class DailyFareVehicleReportResponse(BaseModel):
+    vehicle_id: str
+    currency: str
+    expected_amount: str
+    collected_amount: str
+    shortfall_amount: str
+    expected_days: int
+    collected_days: int
+    partial_days: int
+    missing_days: int
+    off_days: int
+    closed_days: int
+    days: list[DailyFareDayResponse]
+
+
+class DailyFareReportResponse(BaseModel):
+    start: date
+    end: date
+    currency: str | None
+    expected_amount: str
+    collected_amount: str
+    shortfall_amount: str
+    missing_days: int
+    vehicles: list[DailyFareVehicleReportResponse]

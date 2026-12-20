@@ -34,7 +34,7 @@ import {
   type Vehicle,
   type VehicleStatus,
 } from "./api";
-import { statusLabel, statusTone } from "./labels";
+import { SERVICE_MODE_LABELS, statusLabel, statusTone, VEHICLE_TYPE_LABELS } from "./labels";
 import styles from "./VehiclesPage.module.css";
 
 function formatDateTime(iso: string): string {
@@ -222,6 +222,15 @@ export function VehiclesPage() {
         },
       },
       {
+        id: "service",
+        header: "Type / service",
+        cell: ({ row }) => (
+          <span>
+            {VEHICLE_TYPE_LABELS[row.original.vehicleType]} · {SERVICE_MODE_LABELS[row.original.serviceMode]}
+          </span>
+        ),
+      },
+      {
         id: "capacity",
         header: "Capacity",
         meta: { align: "right" } satisfies DataTableColumnMeta,
@@ -390,6 +399,8 @@ export function VehiclesPage() {
                   value: organizationNameById.get(selectedVehicle.organizationId) ?? selectedVehicle.organizationId,
                 },
                 { key: "Capacity", value: selectedVehicle.capacity ?? "Not set" },
+                { key: "Vehicle type", value: VEHICLE_TYPE_LABELS[selectedVehicle.vehicleType] },
+                { key: "Service", value: SERVICE_MODE_LABELS[selectedVehicle.serviceMode] },
                 {
                   key: "Tracking Device",
                   value: activeDevice.status === "loading" ? (

@@ -46,12 +46,21 @@ from raad.interfaces.http.deps import (
 )
 from raad.interfaces.http.pagination import OffsetPageResponse, to_offset_page_response
 from raad.modules.school_erp.api.deps import (
+    get_daily_fare_service,
     get_payment_notice_service,
     get_parent_finance_service,
     get_school_erp_service,
     get_school_erp_uow,
 )
 from raad.modules.school_erp.api.schemas import (
+    DailyFareDayResponse,
+    DailyFareReportResponse,
+    DailyFareResponse,
+    DailyFareVehicleReportResponse,
+    MarkOffDayRequest,
+    OffDayResponse,
+    SetDailyFareRequest,
+    StopDailyFareRequest,
     AssignPaymentNoticeRequest,
     PaymentNoticeResponse,
     RejectPaymentNoticeRequest,
@@ -149,6 +158,11 @@ from raad.modules.school_erp.application.commands import (
     VoidStudentPaymentCommand,
 )
 from raad.modules.school_erp.application.payment_notices import PaymentNoticeApplicationService
+from raad.modules.school_erp.application.daily_fares import (
+    DailyFareDTO,
+    DailyFareReportDTO,
+    VehicleDailyFareApplicationService,
+)
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.application.queries import (
     ExpenseDTO,
@@ -2172,3 +2186,173 @@ async def reopen_period(
         actor=principal,
         uow=uow,
     )
+
+
+# ============================================================================================
+# Daily-fare buses (ADR-0070)
+# ============================================================================================
+
+
+def _daily_fare_response(dto: DailyFareDTO) -> DailyFareResponse:
+    return DailyFareResponse(
+        vehicle_id=dto.vehicle_id,
+        currency=dto.currency,
+        daily_fee=dto.daily_fee,
+        weekdays=dto.weekdays,
+        effective_from=dto.effective_from,
+        ended_on=dto.ended_on,
+        upcoming_effective_from=dto.upcoming_rate[0] if dto.upcoming_rate else None,
+        upcoming_daily_fee=dto.upcoming_rate[1] if dto.upcoming_rate else None,
+        off_days=[OffDayResponse(day=o.day, reason=o.reason, note=o.note) for o in dto.off_days],
+    )
+
+
+def _daily_fare_report_response(dto: DailyFareReportDTO) -> DailyFareReportResponse:
+    return DailyFareReportResponse(
+        start=dto.start,
+        end=dto.end,
+        currency=dto.currency,
+        expected_amount=dto.expected_amount,
+        collected_amount=dto.collected_amount,
+        shortfall_amount=dto.shortfall_amount,
+        missing_days=dto.missing_days,
+        vehicles=[
+            DailyFareVehicleReportResponse(
+                **{k: v for k, v in asdict(v).items() if k != "days"},
+                days=[DailyFareDayResponse(**asdict(d)) for d in v.days],
+            )
+            for v in dto.vehicles
+        ],
+    )
+
+
+@school_finance_router.get(
+    "/daily-fares/report",
+    response_model=DailyFareReportResponse,
+    summary="Daily buses: expected against collected, per bus and per day",
+)
+async def daily_fare_report(
+    start: date = Query(),
+    end: date = Query(),
+    vehicle_id: str | None = Query(default=None),
+    include_days: bool = Query(default=False),
+    organization_id: str | None = Query(default=None),
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.vehicle_daily_fares.list"))
+    ),
+    service: VehicleDailyFareApplicationService = Depends(get_daily_fare_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> DailyFareReportResponse:
+    dto = await service.report(
+        organization_id=_resolve_organization_id(principal, organization_id),
+        start=start, end=end, vehicle_id=vehicle_id, include_days=include_days,
+        actor=principal, uow=uow,
+    )
+    return _daily_fare_report_response(dto)
+
+
+@school_finance_router.get(
+    "/daily-fares",
+    response_model=list[DailyFareResponse],
+    summary="List the daily buses and the fare each must collect",
+)
+async def list_daily_fares(
+    organization_id: str | None = Query(default=None),
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.vehicle_daily_fares.list"))
+    ),
+    service: VehicleDailyFareApplicationService = Depends(get_daily_fare_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> list[DailyFareResponse]:
+    items = await service.list_fares(
+        organization_id=_resolve_organization_id(principal, organization_id),
+        actor=principal, uow=uow,
+    )
+    return [_daily_fare_response(i) for i in items]
+
+
+@school_finance_router.put(
+    "/daily-fares/{vehicle_id}",
+    response_model=DailyFareResponse,
+    summary="Set a daily bus's fare (applies from the given day; earlier days keep theirs)",
+)
+async def set_daily_fare(
+    vehicle_id: str,
+    body: SetDailyFareRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.vehicle_daily_fares.manage"))
+    ),
+    service: VehicleDailyFareApplicationService = Depends(get_daily_fare_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> DailyFareResponse:
+    dto = await service.set_fare(
+        organization_id=_resolve_organization_id(principal, body.organization_id),
+        vehicle_id=vehicle_id, daily_fee=body.daily_fee, currency=body.currency,
+        weekdays=body.weekdays, effective_from=body.effective_from, actor=principal, uow=uow,
+    )
+    return _daily_fare_response(dto)
+
+
+@school_finance_router.post(
+    "/daily-fares/{vehicle_id}/off-days",
+    response_model=DailyFareResponse,
+    summary="Mark a day this bus is not expected to collect (breakdown, service, day off)",
+)
+async def mark_daily_fare_off_day(
+    vehicle_id: str,
+    body: MarkOffDayRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.vehicle_daily_fares.manage"))
+    ),
+    service: VehicleDailyFareApplicationService = Depends(get_daily_fare_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> DailyFareResponse:
+    dto = await service.mark_off_day(
+        organization_id=_resolve_organization_id(principal, body.organization_id),
+        vehicle_id=vehicle_id, day=body.day, reason=body.reason, note=body.note,
+        actor=principal, uow=uow,
+    )
+    return _daily_fare_response(dto)
+
+
+@school_finance_router.delete(
+    "/daily-fares/{vehicle_id}/off-days/{day}",
+    response_model=DailyFareResponse,
+    summary="Make a day expected again",
+)
+async def clear_daily_fare_off_day(
+    vehicle_id: str,
+    day: date,
+    organization_id: str | None = Query(default=None),
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.vehicle_daily_fares.manage"))
+    ),
+    service: VehicleDailyFareApplicationService = Depends(get_daily_fare_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> DailyFareResponse:
+    dto = await service.clear_off_day(
+        organization_id=_resolve_organization_id(principal, organization_id),
+        vehicle_id=vehicle_id, day=day, actor=principal, uow=uow,
+    )
+    return _daily_fare_response(dto)
+
+
+@school_finance_router.post(
+    "/daily-fares/{vehicle_id}/stop",
+    response_model=DailyFareResponse,
+    summary="Stop expecting a fare after a given day",
+)
+async def stop_daily_fare(
+    vehicle_id: str,
+    body: StopDailyFareRequest,
+    principal: Principal = Depends(
+        require_permission(Permission("school_erp.vehicle_daily_fares.manage"))
+    ),
+    service: VehicleDailyFareApplicationService = Depends(get_daily_fare_service),
+    uow: SchoolErpUnitOfWork = Depends(get_school_erp_uow),
+) -> DailyFareResponse:
+    dto = await service.stop_fare(
+        organization_id=_resolve_organization_id(principal, body.organization_id),
+        vehicle_id=vehicle_id, ends_on=body.ends_on, actor=principal, uow=uow,
+    )
+    return _daily_fare_response(dto)

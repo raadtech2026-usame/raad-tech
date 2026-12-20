@@ -220,6 +220,26 @@ class SerialNumber:
         return self.value
 
 
+class VehicleType(str, Enum):
+    """ADR-0070: what kind of vehicle this is. A label for people and reports; it grants nothing."""
+
+    SCHOOL_BUS = "school_bus"
+    MINIBUS = "minibus"
+    VAN = "van"
+    CAR = "car"
+
+
+class VehicleServiceMode(str, Enum):
+    """ADR-0070: how this one vehicle earns. A vehicle is exactly one of the two.
+
+    `MONTHLY_STUDENTS` — carries enrolled students, billed monthly through Parent Invoices.
+    `DAILY_FARE` — a fixed fare collected every working day (school_erp `VehicleDailyFare`).
+    """
+
+    MONTHLY_STUDENTS = "monthly_students"
+    DAILY_FARE = "daily_fare"
+
+
 class VehicleStatus(str, Enum):
     """Database Design §5.1: `status ENUM(active,inactive,maintenance)`."""
 

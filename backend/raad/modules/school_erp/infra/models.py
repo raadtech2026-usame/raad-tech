@@ -557,3 +557,22 @@ class ClosedPeriodModel(AuditedTableMixin, Base):
             postgresql_where=text("reopened_at IS NULL"),
         ),
     )
+
+
+class VehicleDailyFareModel(AuditedTableMixin, Base):
+    """`erp_vehicle_daily_fares` (ADR-0070): one row per daily-fare bus. Rates and off days are
+    short, append-mostly lists that are only ever read together with their bus, so they are kept
+    as JSON text on the row instead of two child tables."""
+
+    __tablename__ = "erp_vehicle_daily_fares"
+
+    organization_id: Mapped[str] = mapped_column(CHAR(26), nullable=False)
+    vehicle_id: Mapped[str] = mapped_column(CHAR(26), nullable=False)
+    currency: Mapped[str] = mapped_column(CHAR(3), nullable=False)
+    rates_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    off_days_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    ended_on: Mapped[date | None] = mapped_column(DATE, nullable=True)
+
+    __table_args__ = (
+        Index("ux_erp_vehicle_daily_fares__org_vehicle", "organization_id", "vehicle_id", unique=True),
+    )

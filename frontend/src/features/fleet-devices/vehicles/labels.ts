@@ -1,5 +1,5 @@
 import type { BadgeVariant } from "../../../shared/components/Badge/Badge";
-import type { VehicleStatus } from "./api";
+import type { VehicleServiceMode, VehicleStatus, VehicleType } from "./api";
 
 /** Display copy for `fleet_device.domain.value_objects.VehicleStatus` — kept in one place so the
  * list table, the detail drawer, and the status-transition buttons all render the exact same
@@ -30,3 +30,15 @@ export function statusTone(status: VehicleStatus): BadgeVariant {
       return "neutral";
   }
 }
+
+export const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
+  school_bus: "School bus",
+  minibus: "Minibus",
+  van: "Van",
+  car: "Car",
+};
+
+export const SERVICE_MODE_LABELS: Record<VehicleServiceMode, string> = {
+  monthly_students: "Monthly (students)",
+  daily_fare: "Daily fare",
+};

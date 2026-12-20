@@ -898,3 +898,229 @@ export async function closePeriod(period: string): Promise<void> {
 export async function reopenPeriod(period: string, reason: string): Promise<void> {
   await apiRequest(`/school-finance/closed-periods/${period}/reopen`, { method: "POST", body: { reason } });
 }
+
+/* ---- Daily-fare buses (ADR-0070) ----------------------------------------------------------- */
+
+export interface DailyBus {
+  id: string;
+  label: string;
+}
+
+/** The organization's daily-fare vehicles. `GET /vehicles` has no `service_mode` filter, so the
+ * (at most 100) vehicles of a page are filtered here; this module's own minimal read, as the
+ * picker above is. */
+export async function listDailyBuses(): Promise<DailyBus[]> {
+  const query = buildOffsetListQuery({
+    page: 1,
+    pageSize: 100,
+    sort: { field: "plate_no", direction: "asc" },
+    filters: {},
+    search: "",
+  });
+  const wire = await apiRequest<OffsetPageWire<VehiclePickerWire & { service_mode?: string }>>(
+    `/vehicles?${query}`,
+  );
+  return wire.data
+    .filter((vehicle) => vehicle.service_mode === "daily_fare")
+    .map((vehicle) => ({
+      id: vehicle.id,
+      label: vehicle.label ? `${vehicle.plate_no} · ${vehicle.label}` : vehicle.plate_no,
+    }));
+}
+
+export type OffDayReason = "technical" | "holiday" | "other";
+
+export interface DailyFare {
+  vehicleId: string;
+  currency: string;
+  dailyFee: string | null;
+  weekdays: number[];
+  effectiveFrom: string | null;
+  endedOn: string | null;
+  upcomingEffectiveFrom: string | null;
+  upcomingDailyFee: string | null;
+  offDays: { day: string; reason: OffDayReason; note: string | null }[];
+}
+
+interface DailyFareWire {
+  vehicle_id: string;
+  currency: string;
+  daily_fee: string | null;
+  weekdays: number[];
+  effective_from: string | null;
+  ended_on: string | null;
+  upcoming_effective_from: string | null;
+  upcoming_daily_fee: string | null;
+  off_days: { day: string; reason: OffDayReason; note: string | null }[];
+}
+
+function toDailyFare(wire: DailyFareWire): DailyFare {
+  return {
+    vehicleId: wire.vehicle_id,
+    currency: wire.currency,
+    dailyFee: wire.daily_fee,
+    weekdays: wire.weekdays,
+    effectiveFrom: wire.effective_from,
+    endedOn: wire.ended_on,
+    upcomingEffectiveFrom: wire.upcoming_effective_from,
+    upcomingDailyFee: wire.upcoming_daily_fee,
+    offDays: wire.off_days,
+  };
+}
+
+export async function listDailyFares(): Promise<DailyFare[]> {
+  const wire = await apiRequest<DailyFareWire[]>("/school-finance/daily-fares");
+  return wire.map(toDailyFare);
+}
+
+export async function setDailyFare(
+  vehicleId: string,
+  input: { dailyFee: string; currency: string; weekdays: number[]; effectiveFrom: string },
+): Promise<DailyFare> {
+  const wire = await apiRequest<DailyFareWire>(`/school-finance/daily-fares/${vehicleId}`, {
+    method: "PUT",
+    body: {
+      daily_fee: input.dailyFee,
+      currency: input.currency,
+      weekdays: input.weekdays,
+      effective_from: input.effectiveFrom,
+    },
+  });
+  return toDailyFare(wire);
+}
+
+export async function markDailyFareOffDay(
+  vehicleId: string,
+  input: { day: string; reason: OffDayReason; note: string | null },
+): Promise<DailyFare> {
+  const wire = await apiRequest<DailyFareWire>(`/school-finance/daily-fares/${vehicleId}/off-days`, {
+    method: "POST",
+    body: input,
+  });
+  return toDailyFare(wire);
+}
+
+export async function clearDailyFareOffDay(vehicleId: string, day: string): Promise<DailyFare> {
+  const wire = await apiRequest<DailyFareWire>(
+    `/school-finance/daily-fares/${vehicleId}/off-days/${day}`,
+    { method: "DELETE" },
+  );
+  return toDailyFare(wire);
+}
+
+export type DailyFareDayStatus =
+  | "collected"
+  | "partial"
+  | "missing"
+  | "off"
+  | "closed"
+  | "not_scheduled"
+  | "upcoming";
+
+export interface DailyFareDay {
+  day: string;
+  status: DailyFareDayStatus;
+  expected: string;
+  collected: string;
+  offReason: OffDayReason | null;
+}
+
+export interface DailyFareVehicleReport {
+  vehicleId: string;
+  currency: string;
+  expectedAmount: string;
+  collectedAmount: string;
+  shortfallAmount: string;
+  expectedDays: number;
+  collectedDays: number;
+  partialDays: number;
+  missingDays: number;
+  offDays: number;
+  closedDays: number;
+  days: DailyFareDay[];
+}
+
+export interface DailyFareReport {
+  start: string;
+  end: string;
+  currency: string | null;
+  expectedAmount: string;
+  collectedAmount: string;
+  shortfallAmount: string;
+  missingDays: number;
+  vehicles: DailyFareVehicleReport[];
+}
+
+interface DailyFareReportWire {
+  start: string;
+  end: string;
+  currency: string | null;
+  expected_amount: string;
+  collected_amount: string;
+  shortfall_amount: string;
+  missing_days: number;
+  vehicles: {
+    vehicle_id: string;
+    currency: string;
+    expected_amount: string;
+    collected_amount: string;
+    shortfall_amount: string;
+    expected_days: number;
+    collected_days: number;
+    partial_days: number;
+    missing_days: number;
+    off_days: number;
+    closed_days: number;
+    days: {
+      day: string;
+      status: DailyFareDayStatus;
+      expected: string;
+      collected: string;
+      off_reason: OffDayReason | null;
+    }[];
+  }[];
+}
+
+/** `include_days` is only requested for the one bus being inspected: the list needs totals, and
+ * a month of days for every bus would be needless weight. */
+export async function getDailyFareReport(
+  start: string,
+  end: string,
+  options: { vehicleId?: string } = {},
+): Promise<DailyFareReport> {
+  const params = new URLSearchParams({ start, end });
+  if (options.vehicleId) {
+    params.set("vehicle_id", options.vehicleId);
+    params.set("include_days", "true");
+  }
+  const wire = await apiRequest<DailyFareReportWire>(`/school-finance/daily-fares/report?${params}`);
+  return {
+    start: wire.start,
+    end: wire.end,
+    currency: wire.currency,
+    expectedAmount: wire.expected_amount,
+    collectedAmount: wire.collected_amount,
+    shortfallAmount: wire.shortfall_amount,
+    missingDays: wire.missing_days,
+    vehicles: wire.vehicles.map((v) => ({
+      vehicleId: v.vehicle_id,
+      currency: v.currency,
+      expectedAmount: v.expected_amount,
+      collectedAmount: v.collected_amount,
+      shortfallAmount: v.shortfall_amount,
+      expectedDays: v.expected_days,
+      collectedDays: v.collected_days,
+      partialDays: v.partial_days,
+      missingDays: v.missing_days,
+      offDays: v.off_days,
+      closedDays: v.closed_days,
+      days: v.days.map((d) => ({
+        day: d.day,
+        status: d.status,
+        expected: d.expected,
+        collected: d.collected,
+        offReason: d.off_reason,
+      })),
+    })),
+  };
+}

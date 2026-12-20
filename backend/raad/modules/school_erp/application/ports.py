@@ -20,11 +20,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import date
 
 from raad.core.db.unit_of_work import UnitOfWork
 from raad.modules.transport_ops.application.ports import TransportOpsUnitOfWork
 from raad.modules.school_erp.domain.repositories import (
     ClosedPeriodRepository,
+    VehicleDailyFareRepository,
     ExpenseRepository,
     FeePlanRepository,
     FinancialCategoryRepository,
@@ -81,6 +83,24 @@ class ParentPhoneLookupPort(ABC):
         raise NotImplementedError
 
 
+class OperatingDaysPort(ABC):
+    """Days the organization runs no transport (ADR-0052 closures). The calendar belongs to
+    `transport_ops`; `school_erp` only asks. Adapter: `core/di/erp_adapters.py`."""
+
+    @abstractmethod
+    async def closed_days(self, *, organization_id: str, start: date, end: date) -> set[date]:
+        raise NotImplementedError
+
+
+class VehicleServicePort(ABC):
+    """What `fleet_device` says about a bus. `None` means no such bus in the caller's
+    organization, which callers treat as 404."""
+
+    @abstractmethod
+    async def service_mode(self, *, organization_id: str, vehicle_id: str) -> str | None:
+        raise NotImplementedError
+
+
 class SchoolErpUnitOfWork(UnitOfWork):
     """Bundles this module's six repositories onto one transaction boundary.
 
@@ -99,6 +119,8 @@ class SchoolErpUnitOfWork(UnitOfWork):
     #: ADR-0065: months whose books are closed.
     closed_periods: ClosedPeriodRepository
     payment_notices: PaymentNoticeRepository
+    #: ADR-0070: the fare each daily bus is expected to collect.
+    vehicle_daily_fares: VehicleDailyFareRepository
     #: ADR-0042: the real Parent-facing billing aggregates. `student_invoices`/`student_payments`
     #: above are unmodified and remain the historical record (ADR-0042 decision 2).
     parent_billing_profiles: ParentBillingProfileRepository

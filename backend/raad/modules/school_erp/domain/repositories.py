@@ -38,6 +38,7 @@ from raad.core.pagination import (
 )
 from raad.modules.school_erp.domain.entities import (
     ClosedPeriod,
+    VehicleDailyFare,
     PaymentNotice,
     Expense,
     FeePlan,
@@ -334,6 +335,20 @@ class IncomeRepository(ABC):
     ) -> list[Income]:
         """Live (non-voided) income entries for one bus in the window, oldest first — the
         daily/other income lines of the per-vehicle report."""
+        raise NotImplementedError
+
+
+    @abstractmethod
+    async def daily_totals_between(
+        self, *, start: date, end: date
+    ) -> dict[tuple[str, date], Decimal]:
+        """`(vehicle_id, day) -> total` of live `daily_vehicle` income — what each daily bus
+        actually collected, summed per day (ADR-0070)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def daily_currencies_between(self, *, start: date, end: date) -> set[str]:
+        """Distinct currencies among exactly the rows `daily_totals_between` adds up."""
         raise NotImplementedError
 
 
@@ -642,4 +657,19 @@ class ClosedPeriodRepository(ABC):
     @abstractmethod
     async def list_closed(self, organization_id: OrganizationId) -> list[ClosedPeriod]:
         """Every month currently closed for this organization (reopened ones excluded)."""
+        raise NotImplementedError
+
+
+class VehicleDailyFareRepository(ABC):
+    @abstractmethod
+    def add(self, fare: VehicleDailyFare) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_by_vehicle(self, vehicle_id: VehicleId) -> VehicleDailyFare | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_all(self) -> list[VehicleDailyFare]:
+        """Every daily-fare bus the caller's scope reaches."""
         raise NotImplementedError

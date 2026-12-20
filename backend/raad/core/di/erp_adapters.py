@@ -19,7 +19,7 @@ neither, and is not itself inside `raad.modules.*`.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from raad.core.di.container import Container
@@ -32,14 +32,22 @@ from raad.modules.billing.application.services import BillingApplicationService
 from raad.modules.billing.domain.value_objects import PlanId, PlanStatus
 from raad.modules.organization.application.ports import BillingProvisioningPort
 from raad.modules.platform_finance.application.ports import SubscriptionRevenuePort
+from raad.modules.fleet_device.application.ports import FleetDeviceUnitOfWork
+from raad.modules.fleet_device.application.queries import GetVehicleByIdQuery
+from raad.modules.fleet_device.application.services import VehicleApplicationService
 from raad.modules.school_erp.application.ports import (
+    OperatingDaysPort,
     ParentPhoneLookupPort,
+    VehicleServicePort,
     StudentTransportContext,
     StudentTransportContextPort,
 )
 from raad.modules.transport_ops.application.ports import (
     StudentBillingPort,
     TransportOpsUnitOfWork,
+)
+from raad.modules.transport_ops.application.operations_services import (
+    DailyOperationsApplicationService,
 )
 from raad.modules.transport_ops.application.services import (
     ParentApplicationService,
@@ -344,3 +352,47 @@ class TransportOpsStudentBillingAdapter(StudentBillingPort):
             student_ids, school_erp_uow=erp_uow
         )
 
+
+
+class TransportOpsOperatingDaysAdapter(OperatingDaysPort):
+    """`school_erp` -> `transport_ops`: the days the organization runs no transport (ADR-0052).
+
+    The Unit of Work comes from the composition root and carries no request scope, so each
+    closure is filtered to the organization explicitly — never trusted to be pre-scoped."""
+
+    def __init__(self, container: Container) -> None:
+        self._container = container
+
+    async def closed_days(self, *, organization_id: str, start: date, end: date) -> set[date]:
+        service: DailyOperationsApplicationService = self._container.resolve(
+            DailyOperationsApplicationService
+        )
+        uow: TransportOpsUnitOfWork = self._container.resolve(TransportOpsUnitOfWork)
+        closures = await service.list_closures(uow=uow, start=start, end=end)
+        days: set[date] = set()
+        for closure in closures:
+            if closure.organization_id != organization_id or closure.withdrawn_at is not None:
+                continue
+            day = max(closure.starts_on, start)
+            while day <= min(closure.ends_on, end):
+                days.add(day)
+                day += timedelta(days=1)
+        return days
+
+
+class FleetDeviceVehicleServiceAdapter(VehicleServicePort):
+    """`school_erp` -> `fleet_device`: is this bus a daily-fare bus (ADR-0070)?"""
+
+    def __init__(self, container: Container) -> None:
+        self._container = container
+
+    async def service_mode(self, *, organization_id: str, vehicle_id: str) -> str | None:
+        service: VehicleApplicationService = self._container.resolve(VehicleApplicationService)
+        uow: FleetDeviceUnitOfWork = self._container.resolve(FleetDeviceUnitOfWork)
+        try:
+            vehicle = await service.get_vehicle_by_id(
+                GetVehicleByIdQuery(vehicle_id=vehicle_id), uow=uow
+            )
+        except NotFoundError:
+            return None
+        return vehicle.service_mode if vehicle.organization_id == organization_id else None

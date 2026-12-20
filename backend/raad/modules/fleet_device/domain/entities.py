@@ -51,7 +51,9 @@ from raad.modules.fleet_device.domain.value_objects import (
     SerialNumber,
     TerminalId,
     VehicleId,
+    VehicleServiceMode,
     VehicleStatus,
+    VehicleType,
 )
 
 
@@ -91,10 +93,14 @@ class Vehicle(_AggregateRoot):
         status: VehicleStatus,
         created_at: datetime,
         updated_at: datetime,
+        vehicle_type: VehicleType = VehicleType.SCHOOL_BUS,
+        service_mode: VehicleServiceMode = VehicleServiceMode.MONTHLY_STUDENTS,
     ) -> None:
         super().__init__()
         if not plate_no:
             raise DomainError("Vehicle plate_no must not be empty")
+        self.vehicle_type = vehicle_type
+        self.service_mode = service_mode
         self.id = id
         self.organization_id = organization_id
         self.plate_no = plate_no
@@ -119,6 +125,8 @@ class Vehicle(_AggregateRoot):
         plate_no: str,
         label: str | None = None,
         capacity: int | None = None,
+        vehicle_type: VehicleType = VehicleType.SCHOOL_BUS,
+        service_mode: VehicleServiceMode = VehicleServiceMode.MONTHLY_STUDENTS,
         clock: Clock,
         actor_id: str | None = None,
     ) -> "Vehicle":
@@ -132,6 +140,8 @@ class Vehicle(_AggregateRoot):
             status=VehicleStatus.ACTIVE,
             created_at=now,
             updated_at=now,
+            vehicle_type=vehicle_type,
+            service_mode=service_mode,
         )
         vehicle._record(
             fleet_events.vehicle_registered(
@@ -140,6 +150,8 @@ class Vehicle(_AggregateRoot):
                 plate_no=plate_no,
                 label=label,
                 capacity=capacity,
+                vehicle_type=vehicle_type.value,
+                service_mode=service_mode.value,
                 occurred_at=clock.now(),
                 actor_id=actor_id,
             )
@@ -170,8 +182,11 @@ class Vehicle(_AggregateRoot):
         update_capacity: bool,
         clock: Clock,
         actor_id: str | None = None,
+        vehicle_type: VehicleType | None = None,
+        service_mode: VehicleServiceMode | None = None,
     ) -> None:
-        """Edit the vehicle's identifying and fleet details, preserving its lifecycle status."""
+        """Edit the vehicle's identifying and fleet details, preserving its lifecycle status.
+        `vehicle_type`/`service_mode` of `None` mean "unchanged"."""
         next_plate_no = plate_no.strip() if plate_no is not None else self.plate_no
         next_label = (
             (label.strip() if label is not None else None)
@@ -188,8 +203,14 @@ class Vehicle(_AggregateRoot):
         if next_capacity is not None and next_capacity < 1:
             raise DomainError("Vehicle capacity must be a positive whole number")
         next_label = next_label or None
-        if (next_plate_no, next_label, next_capacity) == (self.plate_no, self.label, self.capacity):
+        next_type = vehicle_type if vehicle_type is not None else self.vehicle_type
+        next_mode = service_mode if service_mode is not None else self.service_mode
+        if (next_plate_no, next_label, next_capacity, next_type, next_mode) == (
+            self.plate_no, self.label, self.capacity, self.vehicle_type, self.service_mode
+        ):
             return
+        self.vehicle_type = next_type
+        self.service_mode = next_mode
         self.plate_no = next_plate_no
         self.label = next_label
         self.capacity = next_capacity
@@ -201,6 +222,8 @@ class Vehicle(_AggregateRoot):
                 plate_no=self.plate_no,
                 label=self.label,
                 capacity=self.capacity,
+                vehicle_type=self.vehicle_type.value,
+                service_mode=self.service_mode.value,
                 occurred_at=clock.now(),
                 actor_id=actor_id,
             )

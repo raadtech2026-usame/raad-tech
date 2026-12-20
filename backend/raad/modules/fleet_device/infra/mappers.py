@@ -43,7 +43,9 @@ from raad.modules.fleet_device.domain.value_objects import (
     SerialNumber,
     TerminalId,
     VehicleId,
+    VehicleServiceMode,
     VehicleStatus,
+    VehicleType,
 )
 from raad.modules.fleet_device.infra.models import (
     CameraModel,
@@ -88,6 +90,8 @@ def vehicle_to_model(
     model.plate_no = vehicle.plate_no
     model.label = vehicle.label
     model.capacity = vehicle.capacity
+    model.vehicle_type = vehicle.vehicle_type.value
+    model.service_mode = vehicle.service_mode.value
     model.status = vehicle.status.value
     model.created_at = _naive(vehicle.created_at)
     model.updated_at = _naive(vehicle.updated_at)
@@ -104,6 +108,8 @@ def model_to_vehicle(model: VehicleModel) -> Vehicle:
         status=VehicleStatus(model.status),
         created_at=model.created_at,
         updated_at=model.updated_at,
+        vehicle_type=VehicleType(model.vehicle_type),
+        service_mode=VehicleServiceMode(model.service_mode),
     )
 
 

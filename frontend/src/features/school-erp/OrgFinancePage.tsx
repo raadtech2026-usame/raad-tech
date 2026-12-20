@@ -30,6 +30,7 @@ import { Input } from "../../shared/components/Input/Input";
 import { Select } from "../../shared/components/Select/Select";
 import { Skeleton } from "../../shared/components/Skeleton/Skeleton";
 import { Tabs } from "../../shared/components/Tabs/Tabs";
+import { DailyBusesSection } from "./DailyBusesSection";
 import { useToast } from "../../shared/components/Toast/toastStore";
 import { ApiError } from "../../shared/api/types";
 import { useAuthStore } from "../../shared/stores/authStore";
@@ -105,11 +106,12 @@ import styles from "./OrgFinancePage.module.css";
  * (see `api.ts`'s own note on why).
  */
 
-type LedgerTab = "invoices" | "vehicles" | "income" | "expenses" | "categories" | "books";
+type LedgerTab = "invoices" | "vehicles" | "daily" | "income" | "expenses" | "categories" | "books";
 
 const LEDGER_TABS: { id: LedgerTab; label: string }[] = [
   { id: "invoices", label: "Parent invoices" },
   { id: "vehicles", label: "Vehicle finance" },
+  { id: "daily", label: "Daily buses" },
   { id: "income", label: "Income" },
   { id: "expenses", label: "Expenses" },
   { id: "categories", label: "Categories" },
@@ -823,6 +825,8 @@ export function OrgFinancePage() {
               )}
             </>
           )}
+
+          {tab === "daily" && <DailyBusesSection canManage={canManage} />}
 
           {tab === "books" && <ClosedMonthsCard canManage={canManage} />}
 
