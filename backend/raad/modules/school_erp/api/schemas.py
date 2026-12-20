@@ -882,6 +882,8 @@ class DailyFareVehicleReportResponse(BaseModel):
     expected_amount: str
     collected_amount: str
     shortfall_amount: str
+    expense_amount: str
+    net_amount: str
     expected_days: int
     collected_days: int
     partial_days: int
@@ -898,5 +900,7 @@ class DailyFareReportResponse(BaseModel):
     expected_amount: str
     collected_amount: str
     shortfall_amount: str
+    expense_amount: str
+    net_amount: str
     missing_days: int
     vehicles: list[DailyFareVehicleReportResponse]

@@ -1031,6 +1031,8 @@ export interface DailyFareVehicleReport {
   expectedAmount: string;
   collectedAmount: string;
   shortfallAmount: string;
+  expenseAmount: string;
+  netAmount: string;
   expectedDays: number;
   collectedDays: number;
   partialDays: number;
@@ -1047,6 +1049,8 @@ export interface DailyFareReport {
   expectedAmount: string;
   collectedAmount: string;
   shortfallAmount: string;
+  expenseAmount: string;
+  netAmount: string;
   missingDays: number;
   vehicles: DailyFareVehicleReport[];
 }
@@ -1058,6 +1062,8 @@ interface DailyFareReportWire {
   expected_amount: string;
   collected_amount: string;
   shortfall_amount: string;
+  expense_amount: string;
+  net_amount: string;
   missing_days: number;
   vehicles: {
     vehicle_id: string;
@@ -1065,6 +1071,8 @@ interface DailyFareReportWire {
     expected_amount: string;
     collected_amount: string;
     shortfall_amount: string;
+    expense_amount: string;
+    net_amount: string;
     expected_days: number;
     collected_days: number;
     partial_days: number;
@@ -1101,6 +1109,8 @@ export async function getDailyFareReport(
     expectedAmount: wire.expected_amount,
     collectedAmount: wire.collected_amount,
     shortfallAmount: wire.shortfall_amount,
+    expenseAmount: wire.expense_amount,
+    netAmount: wire.net_amount,
     missingDays: wire.missing_days,
     vehicles: wire.vehicles.map((v) => ({
       vehicleId: v.vehicle_id,
@@ -1108,6 +1118,8 @@ export async function getDailyFareReport(
       expectedAmount: v.expected_amount,
       collectedAmount: v.collected_amount,
       shortfallAmount: v.shortfall_amount,
+      expenseAmount: v.expense_amount,
+      netAmount: v.net_amount,
       expectedDays: v.expected_days,
       collectedDays: v.collected_days,
       partialDays: v.partial_days,

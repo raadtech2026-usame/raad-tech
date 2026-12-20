@@ -2215,6 +2215,8 @@ def _daily_fare_report_response(dto: DailyFareReportDTO) -> DailyFareReportRespo
         expected_amount=dto.expected_amount,
         collected_amount=dto.collected_amount,
         shortfall_amount=dto.shortfall_amount,
+        expense_amount=dto.expense_amount,
+        net_amount=dto.net_amount,
         missing_days=dto.missing_days,
         vehicles=[
             DailyFareVehicleReportResponse(

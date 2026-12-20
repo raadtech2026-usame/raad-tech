@@ -12,6 +12,7 @@ import { Skeleton } from "../../shared/components/Skeleton/Skeleton";
 import { ApiError } from "../../shared/api/types";
 import {
   formatAmount,
+  getProfitAndLoss,
   getVehicleFinanceReport,
   listVehicleFinance,
   type IncomeType,
@@ -73,8 +74,20 @@ export function VehicleFinanceSection({
     enabled: selected !== null && validRange,
   });
 
+  // What is not charged to any bus (ADR-0071): Profit & Loss counts every expense, the bus table
+  // only those naming a bus, so the difference is shown rather than left unexplained.
+  const pnl = useQuery({
+    queryKey: ["school-finance", "vehicles", "pnl", start, end],
+    queryFn: () => getProfitAndLoss(start, end),
+    enabled: validRange,
+    staleTime: 30_000,
+  });
   const rows = overview.data ?? [];
   const totals = useMemo(() => sumRows(rows), [rows]);
+  const sharedCostCents = pnl.data
+    ? Math.round(Number(pnl.data.totalExpenses) * 100) - Math.round(Number(totals.expenseAmount) * 100)
+    : 0;
+  const netAfterAllCents = Math.round(Number(totals.netAmount) * 100) - sharedCostCents;
   const currency = rows[0]?.currency ?? "USD";
   const name = (id: string | null) => (id ? vehicleNames.get(id) ?? id : "Unassigned");
 
@@ -157,6 +170,14 @@ export function VehicleFinanceSection({
               </tr>
             </tbody>
           </table>
+          {pnl.data && sharedCostCents > 0 && (
+            <p className={styles.note}>
+              Costs not charged to a bus (salaries, fuel or repairs for the whole fleet, rent):{" "}
+              <strong>{formatAmount(centsToAmount(sharedCostCents), currency)}</strong>. Net after every cost:{" "}
+              <strong>{formatAmount(centsToAmount(netAfterAllCents), currency)}</strong>. See the Expenses tab to
+              attach one to a bus.
+            </p>
+          )}
         </div>
       )}
 
@@ -301,6 +322,12 @@ function ReportBlock({
       )}
     </section>
   );
+}
+
+function centsToAmount(cents: number): string {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
 /** Column totals in integer cents — never summed as floats. */
