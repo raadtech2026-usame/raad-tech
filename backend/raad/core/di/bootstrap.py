@@ -189,7 +189,6 @@ from raad.core.di.safety_adapters import BrokerDeviceCommandAdapter, TransportOp
 from raad.modules.tracking.application.safety_services import SafetyAlertApplicationService
 from raad.core.di.erp_adapters import (
     FleetDeviceVehicleServiceAdapter,
-    TransportOpsOperatingDaysAdapter,
     TransportOpsParentPhoneAdapter,
     BillingOnboardingAdapter,
     BillingSubscriptionRevenueAdapter,
@@ -1169,7 +1168,6 @@ def build_container(settings: Settings) -> Container:
             VehicleDailyFareApplicationService(
                 clock=container.resolve(Clock),
                 id_generator=container.resolve(IdGenerator),
-                operating_days=TransportOpsOperatingDaysAdapter(container),
                 vehicles=FleetDeviceVehicleServiceAdapter(container),
             ),
         )

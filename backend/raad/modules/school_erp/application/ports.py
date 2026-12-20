@@ -83,15 +83,6 @@ class ParentPhoneLookupPort(ABC):
         raise NotImplementedError
 
 
-class OperatingDaysPort(ABC):
-    """Days the organization runs no transport (ADR-0052 closures). The calendar belongs to
-    `transport_ops`; `school_erp` only asks. Adapter: `core/di/erp_adapters.py`."""
-
-    @abstractmethod
-    async def closed_days(self, *, organization_id: str, start: date, end: date) -> set[date]:
-        raise NotImplementedError
-
-
 class VehicleServicePort(ABC):
     """What `fleet_device` says about a bus. `None` means no such bus in the caller's
     organization, which callers treat as 404."""
