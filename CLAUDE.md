@@ -1883,6 +1883,23 @@ Admin. What a future change must not undo:
   person cancels it. A cancelled invoice is never re-issued by the scheduled run (ADR-0064).
 - **"Not cancelled" and "still owed" are stated once** (`_not_cancelled`, `_outstanding`).
 
+## Vehicle Type and Daily-Fare Buses (ADR-0070, 2026-12-20)
+
+A vehicle has a `vehicle_type` (label only) and exactly one `service_mode`: `monthly_students`
+(parent invoices) or `daily_fare`. What a future change must not undo:
+
+- **`VehicleDailyFare` holds what is expected; `Income(daily_vehicle)` is what was collected.**
+  Never store a collection twice, and never let a daily bus's money enter a student figure.
+- **A fare change is a new rate** (`effective_from`), never an edit of an old one, and it may not
+  reach a closed month. Days off are per bus; organization closures come from `transport_ops`
+  through `OperatingDaysPort`.
+- **The shortfall is summed per day**, so one over-collected day cannot hide a missed one.
+- **Students cannot be assigned to a `daily_fare` bus** (409). The reverse is not enforced:
+  students already on a bus switched to `daily_fare` stay on its monthly invoices.
+- **A job reminds Org Admins of missing daily fares** (yesterday and before, once per day via
+  `reminded_through`; off days and closures excluded; UTC dates).
+- **Not verified against PostgreSQL** when written (no database was reachable).
+
 ## Per-Student Transport Pricing (ADR-0048, 2026-09-28)
 
 Amends ADR-0042 §1 at the user's direction ("the fee must be assigned individually to each

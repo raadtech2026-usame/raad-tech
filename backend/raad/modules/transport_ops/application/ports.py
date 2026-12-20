@@ -228,6 +228,15 @@ class VehicleDirectoryPort(ABC):
         raise NotImplementedError
 
 
+class VehicleServiceModePort(ABC):
+    """ADR-0070: is this bus a daily-fare bus? A daily bus carries no enrolled students, so a
+    student cannot be assigned to one. The adapter lives in the composition root."""
+
+    @abstractmethod
+    async def is_daily_fare(self, vehicle_id: str) -> bool:
+        raise NotImplementedError
+
+
 @dataclass(frozen=True)
 class VehicleSummary:
     """What a parent or a driver may know about a bus: its plate and its label."""

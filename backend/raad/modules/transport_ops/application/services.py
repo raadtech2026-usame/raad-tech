@@ -167,6 +167,7 @@ from raad.modules.transport_ops.application.ports import (
     StudentBillingPort,
     TransportOpsUnitOfWork,
     UserProvisioningPort,
+    VehicleServiceModePort,
     VehicleSummaryPort,
 )
 from raad.modules.transport_ops.application.queries import (
@@ -1866,9 +1867,16 @@ class StudentAssignmentApplicationService:
     the `GetStudentAssignmentByIdQuery`/`ListStudentAssignmentsQuery` read paths. See module
     docstring for the pre-check ordering `assign_student_to_route` follows."""
 
-    def __init__(self, *, clock: Clock, id_generator: IdGenerator) -> None:
+    def __init__(
+        self,
+        *,
+        clock: Clock,
+        id_generator: IdGenerator,
+        vehicle_modes: "VehicleServiceModePort | None" = None,
+    ) -> None:
         self._clock = clock
         self._id_generator = id_generator
+        self._vehicle_modes = vehicle_modes
 
     async def assign_student_to_route(
         self, command: AssignStudentToRouteCommand, *, uow: TransportOpsUnitOfWork
@@ -1892,6 +1900,15 @@ class StudentAssignmentApplicationService:
                 VehicleId(command.vehicle_id) if command.vehicle_id is not None else None
             )
             await ensure_family_vehicle_consistency(uow, student.id, new_vehicle_id)
+            if (
+                new_vehicle_id is not None
+                and self._vehicle_modes is not None
+                and await self._vehicle_modes.is_daily_fare(str(new_vehicle_id))
+            ):
+                raise ConflictError(
+                    "This vehicle is a daily-fare bus and carries no enrolled students. "
+                    "Choose a monthly bus, or change the vehicle's service first."
+                )
 
             assignment = StudentAssignment.assign(
                 id=StudentAssignmentId(self._id_generator.new_id()),

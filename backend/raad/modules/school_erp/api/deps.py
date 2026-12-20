@@ -10,6 +10,7 @@ from fastapi import Depends
 from raad.core.di.container import Container
 from raad.core.tenancy.scope import TenantRegionScope
 from raad.interfaces.http.deps import get_container, get_scope
+from raad.modules.school_erp.application.daily_fares import VehicleDailyFareApplicationService
 from raad.modules.school_erp.application.payment_notices import PaymentNoticeApplicationService
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.application.services import (
@@ -57,3 +58,9 @@ def get_parent_finance_service(
     `transport_ops.api.deps.get_transport_ops_uow`, mirroring `iam`'s `/me` routes exactly (see
     that service's own docstring)."""
     return container.resolve(ParentFinanceApplicationService)
+
+
+def get_daily_fare_service(
+    container: Container = Depends(get_container),
+) -> VehicleDailyFareApplicationService:
+    return container.resolve(VehicleDailyFareApplicationService)

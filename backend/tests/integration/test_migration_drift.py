@@ -141,7 +141,7 @@ class TestMigrationDrift(unittest.TestCase):
         script_dir = ScriptDirectory.from_config(cfg)
 
         heads = script_dir.get_heads()
-        self.assertEqual(heads, ["c0d1e2f3a4b5"], f"Expected single head 'c0d1e2f3a4b5', got {heads}")
+        self.assertEqual(heads, ["e2f3a4b5c6d7"], f"Expected single head 'e2f3a4b5c6d7', got {heads}")
 
         visited: set[str] = set()
         curr: str | None = heads[0]
@@ -179,7 +179,7 @@ class TestMigrationDrift(unittest.TestCase):
             # 11. Alembic version reaches head
             rows = asyncio.run(self._query(apg_url, "SELECT version_num FROM alembic_version"))
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["version_num"], "c0d1e2f3a4b5")
+            self.assertEqual(rows[0]["version_num"], "e2f3a4b5c6d7")
 
             # 7. import_batches table created
             ib_exists = asyncio.run(
@@ -395,6 +395,7 @@ class TestMigrationDrift(unittest.TestCase):
                     "WHERE permission NOT LIKE 'data_transfer.%' "
                     "AND permission NOT LIKE 'transport_ops.driver_roster_changes.%' "
                     "AND permission NOT LIKE 'school_erp.closed_periods.%' "
+                    "AND permission NOT LIKE 'school_erp.vehicle_daily_fares.%' "
                     "AND NOT (role = 'org_admin' AND permission = 'iam.users.reset_password') "
                     "AND NOT (role = 'parent' AND permission IN "
                     "('billing.plans.list', 'reporting.reports.read')) "
@@ -449,6 +450,7 @@ class TestMigrationDrift(unittest.TestCase):
                     "WHERE permission NOT LIKE 'data_transfer.%' "
                     "AND permission NOT LIKE 'transport_ops.driver_roster_changes.%' "
                     "AND permission NOT LIKE 'school_erp.closed_periods.%' "
+                    "AND permission NOT LIKE 'school_erp.vehicle_daily_fares.%' "
                     "AND NOT (role = 'org_admin' AND permission = 'iam.users.reset_password') "
                     "AND NOT (role = 'parent' AND permission IN "
                     "('billing.plans.list', 'reporting.reports.read')) "

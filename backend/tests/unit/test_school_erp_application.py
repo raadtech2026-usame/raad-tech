@@ -407,6 +407,29 @@ class InMemoryIncomeRepository(IncomeRepository):
             Decimal("0.00"),
         )
 
+    async def daily_totals_between(self, *, start: date, end: date):
+        totals: dict = {}
+        for i in self.by_id.values():
+            if (
+                i.is_voided
+                or i.income_type.value != "daily_vehicle"
+                or i.vehicle_id is None
+                or not (start <= i.occurred_on <= end)
+            ):
+                continue
+            key = (str(i.vehicle_id), i.occurred_on)
+            totals[key] = totals.get(key, Decimal("0.00")) + i.amount.amount
+        return totals
+
+    async def daily_currencies_between(self, *, start: date, end: date) -> set[str]:
+        return {
+            i.amount.currency
+            for i in self.by_id.values()
+            if not i.is_voided
+            and i.income_type.value == "daily_vehicle"
+            and start <= i.occurred_on <= end
+        }
+
     async def sum_by_category_between(
         self, *, start: date, end: date
     ) -> dict[str, Decimal]:
@@ -688,6 +711,20 @@ class InMemoryClosedPeriodRepository:
         ]
 
 
+class InMemoryVehicleDailyFareRepository:
+    def __init__(self) -> None:
+        self.items: list = []
+
+    def add(self, fare) -> None:
+        self.items.append(fare)
+
+    async def get_by_vehicle(self, vehicle_id):
+        return next((f for f in self.items if str(f.vehicle_id) == str(vehicle_id)), None)
+
+    async def list_all(self):
+        return list(self.items)
+
+
 class FakeSchoolErpUnitOfWork(SchoolErpUnitOfWork):
     def __init__(self) -> None:
         self.financial_categories = InMemoryFinancialCategoryRepository()
@@ -700,6 +737,7 @@ class FakeSchoolErpUnitOfWork(SchoolErpUnitOfWork):
         self.student_billing_profiles = InMemoryStudentBillingProfileRepository()
         self.parent_invoices = InMemoryParentInvoiceRepository()
         self.closed_periods = InMemoryClosedPeriodRepository()
+        self.vehicle_daily_fares = InMemoryVehicleDailyFareRepository()
         self.parent_payments = InMemoryParentPaymentRepository()
         self.recorded_events: list = []
         self.commit_count = 0

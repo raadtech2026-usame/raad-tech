@@ -19,12 +19,19 @@ export interface TrackingStatus {
   lastSeenAt: string | null;
 }
 
+/** ADR-0070: what kind of vehicle this is, and how it earns. A vehicle is exactly one service
+ * mode: a monthly-students bus (billed through Parent Invoices) or a daily-fare bus. */
+export type VehicleType = "school_bus" | "minibus" | "van" | "car";
+export type VehicleServiceMode = "monthly_students" | "daily_fare";
+
 export interface Vehicle {
   id: string;
   organizationId: string;
   plateNo: string;
   label: string | null;
   capacity: number | null;
+  vehicleType: VehicleType;
+  serviceMode: VehicleServiceMode;
   status: VehicleStatus;
   createdAt: string;
   updatedAt: string;
@@ -46,6 +53,8 @@ interface VehicleWire {
   plate_no: string;
   label: string | null;
   capacity: number | null;
+  vehicle_type?: string;
+  service_mode?: string;
   status: string;
   created_at: string;
   updated_at: string;
@@ -59,6 +68,8 @@ function toVehicle(wire: VehicleWire): Vehicle {
     plateNo: wire.plate_no,
     label: wire.label,
     capacity: wire.capacity,
+    vehicleType: (wire.vehicle_type ?? "school_bus") as VehicleType,
+    serviceMode: (wire.service_mode ?? "monthly_students") as VehicleServiceMode,
     status: wire.status as VehicleStatus,
     createdAt: wire.created_at,
     updatedAt: wire.updated_at,
@@ -89,6 +100,8 @@ export interface RegisterVehicleInput {
   plateNo: string;
   label?: string | null;
   capacity?: number | null;
+  vehicleType?: VehicleType;
+  serviceMode?: VehicleServiceMode;
 }
 
 /** `POST /vehicles` (`RegisterVehicleRequest`, `fleet_device.api.schemas`) exactly:
@@ -104,6 +117,8 @@ export async function registerVehicle(input: RegisterVehicleInput): Promise<Vehi
       plate_no: input.plateNo,
       label: input.label ?? null,
       capacity: input.capacity ?? null,
+      ...(input.vehicleType ? { vehicle_type: input.vehicleType } : {}),
+      ...(input.serviceMode ? { service_mode: input.serviceMode } : {}),
     },
   });
   return toVehicle(wire);
@@ -126,6 +141,8 @@ export interface UpdateVehicleDetailsInput {
   plateNo: string;
   label: string | null;
   capacity: number | null;
+  vehicleType?: VehicleType;
+  serviceMode?: VehicleServiceMode;
 }
 
 /** Edit the vehicle's plate, display name and seat capacity through `PATCH /vehicles/{id}`. */
@@ -139,6 +156,8 @@ export async function updateVehicleDetails(
       plate_no: input.plateNo,
       label: input.label,
       capacity: input.capacity,
+      ...(input.vehicleType ? { vehicle_type: input.vehicleType } : {}),
+      ...(input.serviceMode ? { service_mode: input.serviceMode } : {}),
     },
   });
   return toVehicle(wire);

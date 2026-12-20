@@ -51,6 +51,8 @@ from raad.core.db.base import Base
 from raad.core.db.mixins import AuditedTableMixin, UlidPrimaryKeyMixin
 
 _VEHICLE_STATUS_VALUES = ("active", "inactive", "maintenance")
+_VEHICLE_TYPE_VALUES = ("school_bus", "minibus", "van", "car")
+_VEHICLE_SERVICE_MODE_VALUES = ("monthly_students", "daily_fare")
 _DEVICE_LIFECYCLE_VALUES = (
     "registered",
     "activated",
@@ -82,6 +84,16 @@ class VehicleModel(AuditedTableMixin, Base):
     plate_no: Mapped[str] = mapped_column(VARCHAR(32), nullable=False)
     label: Mapped[str | None] = mapped_column(VARCHAR(120), nullable=True)
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vehicle_type: Mapped[str] = mapped_column(
+        SqlEnum(*_VEHICLE_TYPE_VALUES, name="vehicle_type"),
+        nullable=False,
+        server_default="school_bus",
+    )
+    service_mode: Mapped[str] = mapped_column(
+        SqlEnum(*_VEHICLE_SERVICE_MODE_VALUES, name="vehicle_service_mode"),
+        nullable=False,
+        server_default="monthly_students",
+    )
     status: Mapped[str] = mapped_column(
         SqlEnum(*_VEHICLE_STATUS_VALUES, name="vehicle_status"),
         nullable=False,

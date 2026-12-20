@@ -81,6 +81,8 @@ class VehicleDTO:
     created_at: datetime
     updated_at: datetime
     tracking_status: TrackingStatusDTO | None = None
+    vehicle_type: str = "school_bus"
+    service_mode: str = "monthly_students"
 
 
 @dataclass(frozen=True)
@@ -185,6 +187,8 @@ def vehicle_to_dto(vehicle: Vehicle) -> VehicleDTO:
         status=vehicle.status.value,
         created_at=vehicle.created_at,
         updated_at=vehicle.updated_at,
+        vehicle_type=vehicle.vehicle_type.value,
+        service_mode=vehicle.service_mode.value,
     )
 
 

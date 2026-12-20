@@ -56,6 +56,8 @@ def vehicle_registered(
     plate_no: str,
     label: str | None,
     capacity: int | None,
+    vehicle_type: str = "school_bus",
+    service_mode: str = "monthly_students",
     occurred_at: datetime,
     actor_id: str | None,
 ) -> DomainEvent:
@@ -69,6 +71,8 @@ def vehicle_registered(
             "plate_no": plate_no,
             "label": label,
             "capacity": capacity,
+            "vehicle_type": vehicle_type,
+            "service_mode": service_mode,
             "actor_id": actor_id,
         },
     )
@@ -81,6 +85,8 @@ def vehicle_details_updated(
     plate_no: str,
     label: str | None,
     capacity: int | None,
+    vehicle_type: str = "school_bus",
+    service_mode: str = "monthly_students",
     occurred_at: datetime,
     actor_id: str | None,
 ) -> DomainEvent:
@@ -94,6 +100,8 @@ def vehicle_details_updated(
             "plate_no": plate_no,
             "label": label,
             "capacity": capacity,
+            "vehicle_type": vehicle_type,
+            "service_mode": service_mode,
             "actor_id": actor_id,
         },
     )

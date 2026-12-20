@@ -31,6 +31,8 @@ class RegisterVehicleCommand:
     label: str | None
     capacity: int | None
     actor: Principal
+    vehicle_type: str | None = None
+    service_mode: str | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,8 @@ class UpdateVehicleDetailsCommand:
     update_label: bool
     update_capacity: bool
     actor: Principal
+    vehicle_type: str | None = None
+    service_mode: str | None = None
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,13 @@ import { Select } from "../../../shared/components/Select/Select";
 import { useToast } from "../../../shared/components/Toast/toastStore";
 import { useAuthStore } from "../../../shared/stores/authStore";
 import { ApiError } from "../../../shared/api/types";
-import { listOrganizationsForPicker, registerVehicle } from "./api";
+import {
+  listOrganizationsForPicker,
+  registerVehicle,
+  type VehicleServiceMode,
+  type VehicleType,
+} from "./api";
+import { SERVICE_MODE_LABELS, VEHICLE_TYPE_LABELS } from "./labels";
 import styles from "./CreateVehicleForm.module.css";
 
 // Matches `fleet_device.domain.value_objects`'s own `_ULID_PATTERN` (Crockford Base32, 26 chars)
@@ -36,6 +42,8 @@ function buildSchema(requiresOrganizationPicker: boolean) {
       : z.string(),
     plateNo: z.string().trim().min(1, "Plate number is required"),
     label: z.string().trim(),
+    vehicleType: z.enum(["school_bus", "minibus", "van", "car"]),
+    serviceMode: z.enum(["monthly_students", "daily_fare"]),
     capacity: z
       .string()
       .trim()
@@ -47,7 +55,14 @@ function buildSchema(requiresOrganizationPicker: boolean) {
 
 type FormValues = z.infer<ReturnType<typeof buildSchema>>;
 
-const DEFAULT_VALUES: FormValues = { organizationId: "", plateNo: "", label: "", capacity: "" };
+const DEFAULT_VALUES: FormValues = {
+  organizationId: "",
+  plateNo: "",
+  label: "",
+  vehicleType: "school_bus",
+  serviceMode: "monthly_students",
+  capacity: "",
+};
 
 export interface CreateVehicleFormProps {
   open: boolean;
@@ -102,6 +117,8 @@ export function CreateVehicleForm({ open, onClose }: CreateVehicleFormProps) {
         plateNo: values.plateNo,
         label: values.label || null,
         capacity: values.capacity ? Number(values.capacity) : null,
+        vehicleType: values.vehicleType,
+        serviceMode: values.serviceMode,
       }),
     onSuccess: (vehicle) => {
       queryClient.invalidateQueries({ queryKey: ["vehicles", "list"] });
@@ -172,6 +189,29 @@ export function CreateVehicleForm({ open, onClose }: CreateVehicleFormProps) {
 
         <FormField label="Label" hint="Optional — a friendly name, e.g. route or unit number.">
           <Input placeholder="e.g. Bus 12" {...register("label")} />
+        </FormField>
+
+        <FormField label="Vehicle type">
+          <Select aria-label="Vehicle type" {...register("vehicleType")}>
+            {(Object.keys(VEHICLE_TYPE_LABELS) as VehicleType[]).map((key) => (
+              <option key={key} value={key}>
+                {VEHICLE_TYPE_LABELS[key]}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+
+        <FormField
+          label="Service"
+          hint="Monthly buses carry enrolled students and are billed through parent invoices. Daily-fare vehicles must collect a fixed fare every working day."
+        >
+          <Select aria-label="Service" {...register("serviceMode")}>
+            {(Object.keys(SERVICE_MODE_LABELS) as VehicleServiceMode[]).map((key) => (
+              <option key={key} value={key}>
+                {SERVICE_MODE_LABELS[key]}
+              </option>
+            ))}
+          </Select>
         </FormField>
 
         <FormField label="Capacity" hint="Optional — number of seats." error={errors.capacity?.message}>

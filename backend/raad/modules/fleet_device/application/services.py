@@ -27,7 +27,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from raad.core.errors.exceptions import NotFoundError
+from raad.core.errors.exceptions import DomainError, NotFoundError
 from raad.core.ids.generator import IdGenerator
 from raad.core.pagination import OffsetPage
 from raad.core.time.clock import Clock
@@ -112,9 +112,29 @@ from raad.modules.fleet_device.domain.value_objects import (
     SerialNumber,
     TerminalId,
     VehicleId,
+    VehicleServiceMode,
+    VehicleType,
 )
 
 logger = get_logger("raad.fleet_device.application")
+
+
+def _vehicle_type(value: str | None) -> VehicleType | None:
+    if value is None:
+        return None
+    try:
+        return VehicleType(value)
+    except ValueError as exc:
+        raise DomainError(f"Unknown vehicle type: {value!r}") from exc
+
+
+def _service_mode(value: str | None) -> VehicleServiceMode | None:
+    if value is None:
+        return None
+    try:
+        return VehicleServiceMode(value)
+    except ValueError as exc:
+        raise DomainError(f"Unknown service mode: {value!r}") from exc
 
 
 class VehicleApplicationService:
@@ -137,6 +157,9 @@ class VehicleApplicationService:
                 plate_no=command.plate_no,
                 label=command.label,
                 capacity=command.capacity,
+                vehicle_type=_vehicle_type(command.vehicle_type) or VehicleType.SCHOOL_BUS,
+                service_mode=_service_mode(command.service_mode)
+                or VehicleServiceMode.MONTHLY_STUDENTS,
                 clock=self._clock,
                 actor_id=command.actor.user_id,
             )
@@ -156,6 +179,8 @@ class VehicleApplicationService:
                 capacity=command.capacity,
                 update_label=command.update_label,
                 update_capacity=command.update_capacity,
+                vehicle_type=_vehicle_type(command.vehicle_type),
+                service_mode=_service_mode(command.service_mode),
                 clock=self._clock,
                 actor_id=command.actor.user_id,
             )

@@ -19,7 +19,7 @@ from datetime import datetime
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # --- Vehicle ------------------------------------------------------------------------------
 
@@ -42,6 +42,10 @@ class VehicleResponse(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+    #: ADR-0070: `school_bus`/`minibus`/`van`/`car`, and how the vehicle earns:
+    #: `monthly_students` (Parent Invoices) or `daily_fare` (a fixed fare every working day).
+    vehicle_type: str = "school_bus"
+    service_mode: str = "monthly_students"
     #: `None` on `GET /vehicles` (list) and whenever no active device is assigned; populated
     #: only on `GET /vehicles/{id}` — see `VehicleApplicationService.get_vehicle_by_id`'s
     #: docstring for why (avoids an N+1 device lookup per list page).
@@ -53,6 +57,8 @@ class RegisterVehicleRequest(BaseModel):
     plate_no: str
     label: str | None = None
     capacity: int | None = None
+    vehicle_type: str | None = Field(default=None, pattern="^(school_bus|minibus|van|car)$")
+    service_mode: str | None = Field(default=None, pattern="^(monthly_students|daily_fare)$")
 
 
 class UpdateVehicleRequest(BaseModel):
@@ -66,6 +72,8 @@ class UpdateVehicleRequest(BaseModel):
     plate_no: str | None = None
     label: str | None = None
     capacity: int | None = None
+    vehicle_type: str | None = Field(default=None, pattern="^(school_bus|minibus|van|car)$")
+    service_mode: str | None = Field(default=None, pattern="^(monthly_students|daily_fare)$")
 
 
 # --- Device -------------------------------------------------------------------------------

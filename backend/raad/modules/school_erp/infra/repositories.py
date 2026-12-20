@@ -37,6 +37,7 @@ from raad.core.tenancy.scope import TenantRegionScope
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.domain.entities import (
     ClosedPeriod,
+    VehicleDailyFare,
     PaymentNotice,
     Expense,
     FeePlan,
@@ -51,6 +52,7 @@ from raad.modules.school_erp.domain.entities import (
 )
 from raad.modules.school_erp.domain.repositories import (
     ClosedPeriodRepository,
+    VehicleDailyFareRepository,
     PaymentNoticeRepository,
     ExpenseRepository,
     FeePlanRepository,
@@ -85,6 +87,8 @@ from raad.modules.school_erp.domain.value_objects import (
 from raad.modules.school_erp.infra.mappers import (
     closed_period_to_model,
     model_to_closed_period,
+    model_to_vehicle_daily_fare,
+    vehicle_daily_fare_to_model,
     model_to_payment_notice,
     payment_notice_to_model,
     expense_to_model,
@@ -110,6 +114,7 @@ from raad.modules.school_erp.infra.mappers import (
 )
 from raad.modules.school_erp.infra.models import (
     ClosedPeriodModel,
+    VehicleDailyFareModel,
     PaymentNoticeModel,
     ExpenseModel,
     FeePlanModel,
@@ -771,6 +776,37 @@ class SqlAlchemyIncomeRepository(
         )
         rows = (await self._session.execute(statement)).all()
         return {(_char(row.vehicle_id), row.income_type): _dec(row.total) for row in rows}
+
+    async def daily_totals_between(
+        self, *, start: date, end: date
+    ) -> dict[tuple[str, date], Decimal]:
+        statement = self._apply_scope(
+            select(
+                self.model.vehicle_id,
+                self.model.occurred_on,
+                func.coalesce(func.sum(self.model.amount), 0).label("total"),
+            )
+            .where(
+                *self._live_between(start, end),
+                self.model.income_type == "daily_vehicle",
+                self.model.vehicle_id.is_not(None),
+            )
+            .group_by(self.model.vehicle_id, self.model.occurred_on)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return {(_char(row.vehicle_id), row.occurred_on): _dec(row.total) for row in rows}
+
+    async def daily_currencies_between(self, *, start: date, end: date) -> set[str]:
+        statement = self._apply_scope(
+            select(self.model.currency)
+            .where(
+                *self._live_between(start, end),
+                self.model.income_type == "daily_vehicle",
+                self.model.vehicle_id.is_not(None),
+            )
+            .distinct()
+        )
+        return {_char(c) for c in (await self._session.execute(statement)).scalars()}
 
     async def list_for_vehicle_between(
         self, *, vehicle_id: VehicleId, start: date, end: date
@@ -1631,6 +1667,46 @@ class SqlAlchemyPaymentNoticeRepository(
             payment_notice_to_model(item, existing=model)
 
 
+class SqlAlchemyVehicleDailyFareRepository(
+    SqlAlchemyRepositoryBase[VehicleDailyFareModel], VehicleDailyFareRepository
+):
+    model = VehicleDailyFareModel
+
+    def __init__(
+        self, session: AsyncSession, *, scope: TenantRegionScope | None = None
+    ) -> None:
+        super().__init__(session, scope=scope)
+        self._tracked: dict[str, tuple[VehicleDailyFare, VehicleDailyFareModel]] = {}
+
+    def _track(self, model: VehicleDailyFareModel) -> VehicleDailyFare:
+        item = model_to_vehicle_daily_fare(model)
+        return self._tracked.setdefault(item.id, (item, model))[0]
+
+    def add(self, fare: VehicleDailyFare) -> None:
+        model = vehicle_daily_fare_to_model(fare)
+        self._session.add(model)
+        self._tracked[fare.id] = (fare, model)
+
+    async def get_by_vehicle(self, vehicle_id: VehicleId) -> VehicleDailyFare | None:
+        statement = self._apply_scope(
+            select(self.model).where(
+                self.model.vehicle_id == str(vehicle_id), self.model.deleted_at.is_(None)
+            )
+        )
+        model = (await self._session.execute(statement)).scalars().first()
+        return self._track(model) if model is not None else None
+
+    async def list_all(self) -> list[VehicleDailyFare]:
+        statement = self._apply_scope(
+            select(self.model).where(self.model.deleted_at.is_(None))
+        ).order_by(self.model.created_at)
+        return [self._track(m) for m in (await self._session.execute(statement)).scalars()]
+
+    def flush_tracked_changes(self) -> None:
+        for item, model in self._tracked.values():
+            vehicle_daily_fare_to_model(item, existing=model)
+
+
 class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
     """Concrete `SchoolErpUnitOfWork` (Backend LLD §8.2/§6.2). Constructs this module's six
     repositories once the session is open, and re-syncs every tracked aggregate's in-place
@@ -1650,6 +1726,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
     expenses: SqlAlchemyExpenseRepository
     closed_periods: SqlAlchemyClosedPeriodRepository
     payment_notices: SqlAlchemyPaymentNoticeRepository
+    vehicle_daily_fares: SqlAlchemyVehicleDailyFareRepository
     parent_billing_profiles: SqlAlchemyParentBillingProfileRepository
     student_billing_profiles: SqlAlchemyStudentBillingProfileRepository
     parent_invoices: SqlAlchemyParentInvoiceRepository
@@ -1671,6 +1748,9 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
         self.expenses = SqlAlchemyExpenseRepository(self.session, scope=self.scope)
         self.closed_periods = SqlAlchemyClosedPeriodRepository(self.session, scope=self.scope)
         self.payment_notices = SqlAlchemyPaymentNoticeRepository(self.session, scope=self.scope)
+        self.vehicle_daily_fares = SqlAlchemyVehicleDailyFareRepository(
+            self.session, scope=self.scope
+        )
         self.parent_billing_profiles = SqlAlchemyParentBillingProfileRepository(
             self.session, scope=self.scope
         )
@@ -1694,6 +1774,7 @@ class SqlAlchemySchoolErpUnitOfWork(SqlAlchemyUnitOfWork, SchoolErpUnitOfWork):
         self.expenses.flush_tracked_changes()
         self.closed_periods.flush_tracked_changes()
         self.payment_notices.flush_tracked_changes()
+        self.vehicle_daily_fares.flush_tracked_changes()
         self.parent_billing_profiles.flush_tracked_changes()
         self.student_billing_profiles.flush_tracked_changes()
         self.parent_invoices.flush_tracked_changes()

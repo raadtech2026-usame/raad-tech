@@ -2202,3 +2202,154 @@ class PaymentNotice(_AggregateRoot):
             )
         )
 
+
+
+# ============================================================================================
+# Daily-fare buses (ADR-0070)
+# ============================================================================================
+
+_MAX_OFF_DAY_NOTE = 120
+_OFF_DAY_REASONS = ("technical", "holiday", "other")
+
+
+@dataclass(frozen=True)
+class DailyFareRate:
+    """One fee, in force from `effective_from` until the next rate. Never edited afterwards:
+    changing the fare adds a rate, so past days keep the fare that applied to them."""
+
+    effective_from: date
+    daily_fee: Decimal
+    weekdays: tuple[int, ...]  # Monday = 0 ... Sunday = 6
+
+
+@dataclass(frozen=True)
+class DailyFareOffDay:
+    """A day this one bus is not expected to collect (breakdown, service, a day off)."""
+
+    day: date
+    reason: str
+    note: str | None = None
+
+
+class VehicleDailyFare(_AggregateRoot):
+    """`erp_vehicle_daily_fares` — the fare a daily bus must collect every working day.
+
+    One per bus. It only *defines what is expected*: what was collected stays an ordinary
+    `Income` row of type `daily_vehicle` (ADR-0047), so no figure is ever stored twice. A day is
+    expected when a rate is in force, its weekday is a working day, the bus is not marked off that
+    day, and the organization is not closed (the closure check lives with the caller, since the
+    calendar belongs to `transport_ops`).
+    """
+
+    def __init__(
+        self,
+        *,
+        id: str,
+        organization_id: OrganizationId,
+        vehicle_id: VehicleId,
+        currency: str,
+        rates: list[DailyFareRate],
+        off_days: list[DailyFareOffDay],
+        ended_on: date | None = None,
+        reminded_through: date | None = None,
+    ) -> None:
+        super().__init__()
+        self.reminded_through = reminded_through
+        self.id = id
+        self.organization_id = organization_id
+        self.vehicle_id = vehicle_id
+        self.currency = currency
+        self.rates = sorted(rates, key=lambda r: r.effective_from)
+        self.off_days = {o.day: o for o in off_days}
+        self.ended_on = ended_on
+
+    @classmethod
+    def open(
+        cls, *, id: str, organization_id: OrganizationId, vehicle_id: VehicleId, daily_fee: Money,
+        weekdays: list[int], effective_from: date, clock: Clock, actor_id: str | None = None,
+    ) -> "VehicleDailyFare":
+        fare = cls(
+            id=id, organization_id=organization_id, vehicle_id=vehicle_id,
+            currency=daily_fee.currency, rates=[], off_days=[],
+        )
+        fare.set_rate(
+            daily_fee=daily_fee, weekdays=weekdays, effective_from=effective_from,
+            clock=clock, actor_id=actor_id,
+        )
+        return fare
+
+    def set_rate(
+        self, *, daily_fee: Money, weekdays: list[int], effective_from: date, clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        if daily_fee.amount <= _ZERO:
+            raise DomainError("The daily fare must be greater than zero")
+        if daily_fee.currency != self.currency:
+            raise DomainError(
+                f"This bus collects in {self.currency}; the fare cannot change currency"
+            )
+        days = tuple(sorted(set(weekdays)))
+        if not days or any(d < 0 or d > 6 for d in days):
+            raise DomainError("Choose at least one working day of the week")
+        # A new fare on an existing start date replaces it; the audit trail keeps the old one.
+        self.rates = [r for r in self.rates if r.effective_from != effective_from]
+        self.rates.append(DailyFareRate(effective_from, daily_fee.amount, days))
+        self.rates.sort(key=lambda r: r.effective_from)
+        self.ended_on = None
+        self._changed("rate_set", clock, actor_id)
+
+    def stop(self, *, ends_on: date, clock: Clock, actor_id: str | None = None) -> None:
+        """No fare is expected after `ends_on` (the bus stopped running as a daily bus)."""
+        if self.ended_on == ends_on:
+            return
+        self.ended_on = ends_on
+        self._changed("stopped", clock, actor_id)
+
+    def mark_off(
+        self, *, day: date, reason: str, note: str | None, clock: Clock,
+        actor_id: str | None = None,
+    ) -> None:
+        if reason not in _OFF_DAY_REASONS:
+            raise DomainError("The reason must be technical, holiday or other")
+        cleaned = (note or "").strip() or None
+        if cleaned is not None and len(cleaned) > _MAX_OFF_DAY_NOTE:
+            raise DomainError(f"The note is at most {_MAX_OFF_DAY_NOTE} characters")
+        self.off_days[day] = DailyFareOffDay(day, reason, cleaned)
+        self._changed("off_day_marked", clock, actor_id)
+
+    def clear_off(self, *, day: date, clock: Clock, actor_id: str | None = None) -> bool:
+        if self.off_days.pop(day, None) is None:
+            return False
+        self._changed("off_day_cleared", clock, actor_id)
+        return True
+
+    def mark_reminded(self, through: date) -> None:
+        """Missing days up to `through` have been told to the Org Admin; never told twice. Not an
+        event: it is bookkeeping for the reminder job, not a change anyone needs to be told of."""
+        if self.reminded_through is None or through > self.reminded_through:
+            self.reminded_through = through
+
+    def rate_on(self, day: date) -> DailyFareRate | None:
+        current: DailyFareRate | None = None
+        for rate in self.rates:
+            if rate.effective_from <= day:
+                current = rate
+        return current
+
+    def expected_on(self, day: date) -> Decimal:
+        """What this bus is expected to collect on `day`, before the organization calendar."""
+        if self.ended_on is not None and day > self.ended_on:
+            return _ZERO
+        rate = self.rate_on(day)
+        if rate is None or day.weekday() not in rate.weekdays or day in self.off_days:
+            return _ZERO
+        return rate.daily_fee
+
+    def _changed(self, change: str, clock: Clock, actor_id: str | None) -> None:
+        self._record(
+            erp_events.vehicle_daily_fare_changed(
+                fare_id=self.id, organization_id=str(self.organization_id),
+                vehicle_id=str(self.vehicle_id), change=change,
+                occurred_at=clock.now(), actor_id=actor_id,
+            )
+        )

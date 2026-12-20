@@ -16,6 +16,7 @@ from raad.modules.fleet_device.application.queries import GetVehicleByIdQuery
 from raad.modules.fleet_device.application.services import VehicleApplicationService
 from raad.modules.transport_ops.application.ports import (
     VehicleDirectoryPort,
+    VehicleServiceModePort,
     VehicleSummary,
     VehicleSummaryPort,
 )
@@ -42,6 +43,24 @@ class FleetVehicleDirectoryAdapter(VehicleDirectoryPort):
         except (NotFoundError, DomainError):
             return None
         return vehicle.organization_id
+
+
+class FleetVehicleServiceModeAdapter(VehicleServiceModePort):
+    """ADR-0070. An unknown or malformed bus is "not daily": the caller's own checks reject it."""
+
+    def __init__(self, container: Container) -> None:
+        self._container = container
+
+    async def is_daily_fare(self, vehicle_id: str) -> bool:
+        service: VehicleApplicationService = self._container.resolve(VehicleApplicationService)
+        uow: FleetDeviceUnitOfWork = self._container.resolve(FleetDeviceUnitOfWork)
+        try:
+            vehicle = await service.get_vehicle_by_id(
+                GetVehicleByIdQuery(vehicle_id=vehicle_id), uow=uow
+            )
+        except (NotFoundError, DomainError):
+            return False
+        return vehicle.service_mode == "daily_fare"
 
 
 class FleetVehicleSummaryAdapter(VehicleSummaryPort):

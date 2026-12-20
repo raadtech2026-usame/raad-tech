@@ -144,6 +144,8 @@ def _vehicle_dto_to_response(vehicle: VehicleDTO) -> VehicleResponse:
         status=vehicle.status,
         created_at=vehicle.created_at,
         updated_at=vehicle.updated_at,
+        vehicle_type=vehicle.vehicle_type,
+        service_mode=vehicle.service_mode,
         tracking_status=(
             TrackingStatusResponse(last_seen_at=vehicle.tracking_status.last_seen_at)
             if vehicle.tracking_status is not None
@@ -272,6 +274,8 @@ async def register_vehicle(
         plate_no=body.plate_no,
         label=body.label,
         capacity=body.capacity,
+        vehicle_type=body.vehicle_type,
+        service_mode=body.service_mode,
         actor=principal,
     )
     vehicle = await vehicle_service.register_vehicle(command, uow=uow)
@@ -355,7 +359,7 @@ async def update_vehicle(
     vehicle_service: VehicleApplicationService = Depends(get_vehicle_service),
     uow: FleetDeviceUnitOfWork = Depends(get_fleet_device_uow),
 ) -> VehicleResponse:
-    detail_fields = {"plate_no", "label", "capacity"}
+    detail_fields = {"plate_no", "label", "capacity", "vehicle_type", "service_mode"}
     detail_requested = bool(body.model_fields_set & detail_fields)
     if detail_requested:
         if body.status is not None:
@@ -373,6 +377,8 @@ async def update_vehicle(
                 capacity=body.capacity,
                 update_label="label" in body.model_fields_set,
                 update_capacity="capacity" in body.model_fields_set,
+                vehicle_type=body.vehicle_type,
+                service_mode=body.service_mode,
                 actor=principal,
             ),
             uow=uow,

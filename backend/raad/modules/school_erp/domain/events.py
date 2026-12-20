@@ -923,3 +923,19 @@ def payment_notice_resolved(
         },
     )
 
+
+
+def vehicle_daily_fare_changed(
+    *, fare_id: str, organization_id: str, vehicle_id: str, change: str, occurred_at: datetime,
+    actor_id: str | None,
+) -> DomainEvent:
+    """ADR-0070. Ids and the kind of change only (`rate_set`, `off_day_marked`,
+    `off_day_cleared`, `stopped`); the amounts live on the row and in the audit trail."""
+    return _new_event(
+        event_type="school_erp.vehicle_daily_fare_changed",
+        aggregate_type="VehicleDailyFare",
+        aggregate_id=fare_id,
+        org_id=organization_id,
+        occurred_at=occurred_at,
+        payload={"vehicle_id": vehicle_id, "change": change, "actor_id": actor_id},
+    )
