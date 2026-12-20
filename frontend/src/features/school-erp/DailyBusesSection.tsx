@@ -16,6 +16,7 @@ import {
   listDailyBuses,
   listDailyFares,
   markDailyFareOffDay,
+  recordExpense,
   recordIncome,
   setDailyFare,
   type DailyBus,
@@ -62,7 +63,8 @@ function describeFare(fare: DailyFare | undefined): string {
 type Dialog =
   | { kind: "fare"; bus: DailyBus }
   | { kind: "off"; bus: DailyBus; day: string }
-  | { kind: "collect"; bus: DailyBus; day: string; amount: string };
+  | { kind: "collect"; bus: DailyBus; day: string; amount: string }
+  | { kind: "expense"; bus: DailyBus };
 
 /**
  * ADR-0070. Daily buses must collect a fixed fare on every working day. This tab shows, per bus,
@@ -122,6 +124,10 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
       setDay(next.day);
       setReason("technical");
       setNote("");
+    } else if (next.kind === "expense") {
+      setDay(isoDay(new Date()));
+      setAmount("");
+      setNote("");
     } else {
       setDay(next.day);
       setAmount(next.amount);
@@ -152,6 +158,16 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
       }),
     onSuccess: () => { refresh(); toast.success("Collection recorded", day); setDialog(null); },
     onError: onError("Could not record the collection"),
+  });
+
+  const expense = useMutation({
+    mutationFn: (busId: string) =>
+      recordExpense({
+        amount: amount.trim(), currency, occurredOn: day, vehicleId: busId,
+        description: note.trim() || null,
+      }),
+    onSuccess: () => { refresh(); toast.success("Expense recorded", day); setDialog(null); },
+    onError: onError("Could not record the expense"),
   });
 
   const rows = buses.data ?? [];
@@ -186,6 +202,11 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
             <strong>{formatAmount(report.data.collectedAmount, currency)}</strong> · Missing{" "}
             <strong>{formatAmount(report.data.shortfallAmount, currency)}</strong> ({report.data.missingDays} days)
           </p>
+          <p className={styles.note}>
+            Collected <strong>{formatAmount(report.data.collectedAmount, currency)}</strong> − Expenses{" "}
+            <strong>{formatAmount(report.data.expenseAmount, currency)}</strong> = Profit{" "}
+            <strong>{formatAmount(report.data.netAmount, currency)}</strong>
+          </p>
         </CardBody>
       )}
       <CardBody>
@@ -201,7 +222,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Bus</th><th>Fare</th><th>Expected</th><th>Collected</th><th>Missing</th><th>Missing days</th><th />
+                <th>Bus</th><th>Fare</th><th>Expected</th><th>Collected</th><th>Missing</th><th>Missing days</th><th>Expenses</th><th>Profit</th><th />
               </tr>
             </thead>
             <tbody>
@@ -216,10 +237,17 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
                     <td>{r ? formatAmount(r.collectedAmount, r.currency) : "—"}</td>
                     <td>{r ? formatAmount(r.shortfallAmount, r.currency) : "—"}</td>
                     <td>{r ? r.missingDays + r.partialDays : "—"}</td>
+                    <td>{r ? formatAmount(r.expenseAmount, r.currency) : "—"}</td>
+                    <td className={styles.strong}>{r ? formatAmount(r.netAmount, r.currency) : "—"}</td>
                     <td className={styles.alignRight}>
                       <Button size="sm" variant="secondary" onClick={() => setSelected(selected === bus.id ? null : bus.id)}>
                         {selected === bus.id ? "Hide days" : "Days"}
                       </Button>{" "}
+                      {canManage && (
+                        <Button size="sm" variant="secondary" onClick={() => open({ kind: "expense", bus })}>
+                          Add expense
+                        </Button>
+                      )}{" "}
                       {canManage && (
                         <Button size="sm" onClick={() => open({ kind: "fare", bus })}>
                           {fare?.dailyFee ? "Change fare" : "Set fare"}
@@ -351,6 +379,27 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
         </FormField>
         <FormField label="Note (optional)">
           <Input value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
+        </FormField>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={dialog?.kind === "expense"}
+        title={dialog?.kind === "expense" ? `Expense — ${dialog.bus.label}` : ""}
+        description="Charged to this bus and deducted from its collections to give its profit."
+        confirmLabel="Record expense"
+        loading={expense.isPending}
+        confirmDisabled={!/^\d+(\.\d{1,2})?$/.test(amount.trim()) || Number(amount) <= 0 || day === ""}
+        onConfirm={() => dialog?.kind === "expense" && expense.mutate(dialog.bus.id)}
+        onCancel={() => setDialog(null)}
+      >
+        <FormField label="Day">
+          <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Expense day" />
+        </FormField>
+        <FormField label={`Amount (${currency})`}>
+          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Expense amount" />
+        </FormField>
+        <FormField label="What was it for (optional)">
+          <Input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="Expense description" />
         </FormField>
       </ConfirmDialog>
 

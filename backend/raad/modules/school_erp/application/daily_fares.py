@@ -82,6 +82,9 @@ class DailyFareVehicleReportDTO:
     collected_amount: str
     #: Sum of each day's own shortfall, so one over-collected day never hides a missed one.
     shortfall_amount: str
+    #: Non-voided expenses naming this bus in the window, and collected minus that (ADR-0071).
+    expense_amount: str
+    net_amount: str
     expected_days: int
     collected_days: int
     partial_days: int
@@ -99,6 +102,8 @@ class DailyFareReportDTO:
     expected_amount: str
     collected_amount: str
     shortfall_amount: str
+    expense_amount: str
+    net_amount: str
     missing_days: int
     vehicles: list[DailyFareVehicleReportDTO]
 
@@ -252,11 +257,17 @@ class VehicleDailyFareApplicationService:
             ]
             collected = await uow.income.daily_totals_between(start=start, end=end)
             income_currencies = await uow.income.daily_currencies_between(start=start, end=end)
+            expenses = await uow.expenses.sum_by_vehicle_between(start=start, end=end)
+            expense_currencies = await uow.expenses.currencies_between(start=start, end=end)
         currency = _ensure_single_currency(
-            {f.currency for f in fares}, income_currencies, figure="The daily-fare report"
+            {f.currency for f in fares}, income_currencies, expense_currencies,
+            figure="The daily-fare report",
         )
         rows = [
-            self._vehicle_report(f, start, end, today, closed, collected, include_days)
+            self._vehicle_report(
+                f, start, end, today, closed, collected, include_days,
+                expenses.get(str(f.vehicle_id), _ZERO),
+            )
             for f in fares
         ]
         return DailyFareReportDTO(
@@ -266,6 +277,8 @@ class VehicleDailyFareApplicationService:
             expected_amount=_money(sum((Decimal(r.expected_amount) for r in rows), _ZERO)),
             collected_amount=_money(sum((Decimal(r.collected_amount) for r in rows), _ZERO)),
             shortfall_amount=_money(sum((Decimal(r.shortfall_amount) for r in rows), _ZERO)),
+            expense_amount=_money(sum((Decimal(r.expense_amount) for r in rows), _ZERO)),
+            net_amount=_money(sum((Decimal(r.net_amount) for r in rows), _ZERO)),
             missing_days=sum(r.missing_days + r.partial_days for r in rows),
             vehicles=rows,
         )
@@ -333,6 +346,7 @@ class VehicleDailyFareApplicationService:
     def _vehicle_report(
         fare: VehicleDailyFare, start: date, end: date, today: date, closed: set[date],
         collected: dict[tuple[str, date], Decimal], include_days: bool,
+        expense: Decimal = _ZERO,
     ) -> DailyFareVehicleReportDTO:
         vid = str(fare.vehicle_id)
         expected_total = collected_total = shortfall = _ZERO
@@ -379,6 +393,7 @@ class VehicleDailyFareApplicationService:
         return DailyFareVehicleReportDTO(
             vehicle_id=vid, currency=fare.currency, expected_amount=_money(expected_total),
             collected_amount=_money(collected_total), shortfall_amount=_money(shortfall),
+            expense_amount=_money(expense), net_amount=_money(collected_total - expense),
             expected_days=expected_days, collected_days=collected_days, partial_days=partial,
             missing_days=missing, off_days=off, closed_days=closed_n, days=days,
         )

@@ -1898,6 +1898,10 @@ A vehicle has a `vehicle_type` (label only) and exactly one `service_mode`: `mon
   students already on a bus switched to `daily_fare` stay on its monthly invoices.
 - **A job reminds Org Admins of missing daily fares** (yesterday and before, once per day via
   `reminded_through`; off days and closures excluded; UTC dates).
+- **Bus costs are visible per bus (ADR-0071).** The daily-bus report carries `expense_amount` and
+  `net_amount` (collected − expenses naming the bus). Organization-wide costs stay out of bus rows
+  by design; Vehicle finance states their total beneath the table. A salary with no bus takes the
+  staff member's single current bus *at save time*; with none or several it stays organization-wide.
 - **Not verified against PostgreSQL** when written (no database was reachable).
 
 ## Per-Student Transport Pricing (ADR-0048, 2026-09-28)

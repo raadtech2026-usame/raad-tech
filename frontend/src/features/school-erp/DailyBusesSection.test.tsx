@@ -33,6 +33,8 @@ function report(days: DailyFareReport["vehicles"][number]["days"] = []): DailyFa
     expectedAmount: "80.00",
     collectedAmount: "50.00",
     shortfallAmount: "30.00",
+    expenseAmount: "12.00",
+    netAmount: "38.00",
     missingDays: 3,
     vehicles: [
       {
@@ -41,6 +43,8 @@ function report(days: DailyFareReport["vehicles"][number]["days"] = []): DailyFa
         expectedAmount: "80.00",
         collectedAmount: "50.00",
         shortfallAmount: "30.00",
+        expenseAmount: "12.00",
+        netAmount: "38.00",
         expectedDays: 8,
         collectedDays: 5,
         partialDays: 0,

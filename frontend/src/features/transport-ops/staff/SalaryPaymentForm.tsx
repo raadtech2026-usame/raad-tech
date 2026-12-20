@@ -110,12 +110,20 @@ export function SalaryPaymentForm({ open, onClose, staff }: { open: boolean; onC
           categoryId = undefined;
         }
       }
+      // The pre-selected bus depends on two queries finishing in order; decide at save time so a
+      // payment is never saved without the one bus this person works on (ADR-0071).
+      let vehicleId = values.vehicleId || null;
+      if (!vehicleId) {
+        const crew = await listCrew({ staffId: staff.id, current: true });
+        const buses = new Set(crew.map((assignment) => assignment.vehicleId));
+        if (buses.size === 1) vehicleId = [...buses][0];
+      }
       return recordExpense({
         amount: values.amount,
         currency: staff.salaryCurrency ?? "USD",
         occurredOn: values.occurredOn,
         categoryId: categoryId ?? null,
-        vehicleId: values.vehicleId || null,
+        vehicleId,
         description: `Bus staff salary paid to ${staff.fullName} for ${values.period}`,
         reference: `SALARY-${staff.id}-${values.period}`,
       });

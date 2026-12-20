@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from raad.core.errors.exceptions import ConflictError, DomainError, NotFoundError
-from raad.modules.school_erp.application.commands import RecordIncomeCommand
+from raad.modules.school_erp.application.commands import RecordExpenseCommand, RecordIncomeCommand
 from raad.modules.school_erp.application.daily_fares import VehicleDailyFareApplicationService
 from raad.modules.school_erp.application.ports import OperatingDaysPort, VehicleServicePort
 from raad.modules.school_erp.domain.entities import ClosedPeriod
@@ -208,6 +208,27 @@ class DailyFareTests(unittest.IsolatedAsyncioTestCase):
                 organization_id=ORG, vehicle_id=BUS, day=date(2026, 8, 20), reason="other",
                 note=None, actor=self.actor, uow=self.uow,
             )
+
+    async def _expense(self, day: date, amount: str, vehicle=BUS) -> None:
+        await self.erp.record_expense(
+            RecordExpenseCommand(
+                organization_id=ORG, category_id=None, amount=amount, currency="USD",
+                occurred_on=day, description=None, reference=None, vehicle_id=vehicle,
+                actor=self.actor,
+            ),
+            uow=self.uow,
+        )
+
+    async def test_report_deducts_the_bus_expenses_to_give_profit(self) -> None:
+        await self._fare()
+        await self._collect(date(2026, 9, 14), "10.00")
+        await self._collect(date(2026, 9, 15), "10.00")
+        await self._expense(date(2026, 9, 14), "6.50")
+        await self._expense(date(2026, 9, 15), "99.00", vehicle=None)  # fleet-wide: not this bus
+        report, row = await self._report(start=date(2026, 9, 14), end=date(2026, 9, 15), days=False)
+        self.assertEqual(row.expense_amount, "6.50")
+        self.assertEqual(row.net_amount, "13.50")
+        self.assertEqual((report.expense_amount, report.net_amount), ("6.50", "13.50"))
 
     async def test_reminder_lists_missing_days_once_and_skips_today(self) -> None:
         await self._fare()
