@@ -52,6 +52,11 @@ from the students' monthly bus finance.
   refused (409) through `transport_ops`' `VehicleServiceModePort`. The reverse is not enforced:
   switching a bus that already has students to `daily_fare` leaves them on its monthly invoices
   until moved (`fleet_device` cannot read assignments). The edit form says so.
+- **School closures do not apply to daily buses (amendment, 2026-12-20, user decision).** A
+  closure (ADR-0052, e.g. a school holiday) is school-wide and used to mark every daily-bus day
+  "Closed" with nothing expected and no way to record a collection. A daily bus may run on a school
+  holiday, so only the bus's own days off excuse it; `OperatingDaysPort`, the adapter and the
+  `closed` day status were removed. Months closed for the books (ADR-0065) still block fare changes.
 - **Reminders (amendment, same day).** A job (`remind_missing_daily_fares`, hourly, on by default,
   `RAAD_WORKERS__DAILY_FARE_REMINDERS=false` disables it) tells every active Org Admin of an
   organization which of its daily buses had days up to *yesterday* without the full fare, once

@@ -889,7 +889,6 @@ class DailyFareVehicleReportResponse(BaseModel):
     partial_days: int
     missing_days: int
     off_days: int
-    closed_days: int
     days: list[DailyFareDayResponse]
 
 

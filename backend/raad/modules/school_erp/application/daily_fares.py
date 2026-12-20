@@ -6,8 +6,9 @@ A bus is either a monthly-students bus (billed through Parent Invoices) or a dai
 *expected*; what was *collected* stays an ordinary `Income` row of type `daily_vehicle`, so no
 figure exists twice. The report compares the two, per bus and per day.
 
-A day is expected when a fare is in force, its weekday is a working day, the bus is not marked off,
-and the organization is not closed. A day that is expected and not (fully) collected is shown as
+A day is expected when a fare is in force, its weekday is a working day, and the bus is not
+marked off. School-wide closures (ADR-0052) do not apply: a daily bus may run on a school holiday,
+so only its own days off excuse it (ADR-0070 amendment). A day that is expected and not (fully) collected is shown as
 missing: it is never silently dropped.
 """
 
@@ -23,7 +24,6 @@ from raad.core.ids.generator import IdGenerator
 from raad.core.tenancy.principal import Principal
 from raad.core.time.clock import Clock
 from raad.modules.school_erp.application.ports import (
-    OperatingDaysPort,
     SchoolErpUnitOfWork,
     VehicleServicePort,
 )
@@ -67,7 +67,7 @@ class DailyFareDTO:
 @dataclass(frozen=True)
 class DailyFareDayDTO:
     day: date
-    #: `collected`, `partial`, `missing`, `off`, `closed`, `not_scheduled`, `upcoming`.
+    #: `collected`, `partial`, `missing`, `off`, `not_scheduled`, `upcoming`.
     status: str
     expected: str
     collected: str
@@ -90,7 +90,6 @@ class DailyFareVehicleReportDTO:
     partial_days: int
     missing_days: int
     off_days: int
-    closed_days: int
     days: list[DailyFareDayDTO] = field(default_factory=list)
 
 
@@ -131,12 +130,10 @@ class VehicleDailyFareApplicationService:
         *,
         clock: Clock,
         id_generator: IdGenerator,
-        operating_days: OperatingDaysPort,
         vehicles: VehicleServicePort,
     ) -> None:
         self._clock = clock
         self._id_generator = id_generator
-        self._operating_days = operating_days
         self._vehicles = vehicles
 
     # ---- writes ---------------------------------------------------------------------------
@@ -245,9 +242,6 @@ class VehicleDailyFareApplicationService:
         if (end - start).days + 1 > _MAX_REPORT_DAYS:
             raise DomainError(f"A report covers at most {_MAX_REPORT_DAYS} days")
         today = self._clock.now().date()
-        closed = await self._operating_days.closed_days(
-            organization_id=organization_id, start=start, end=end
-        )
         async with uow:
             fares = [
                 f
@@ -265,7 +259,7 @@ class VehicleDailyFareApplicationService:
         )
         rows = [
             self._vehicle_report(
-                f, start, end, today, closed, collected, include_days,
+                f, start, end, today, collected, include_days,
                 expenses.get(str(f.vehicle_id), _ZERO),
             )
             for f in fares
@@ -295,7 +289,6 @@ class VehicleDailyFareApplicationService:
         async with uow_factory() as uow:
             fares = await uow.vehicle_daily_fares.list_all()
         reminders: list[MissingFareReminderDTO] = []
-        closed_cache: dict[tuple[str, date], set[date]] = {}
         for fare in fares:
             first = max(
                 yesterday - timedelta(days=_REMINDER_LOOKBACK_DAYS - 1),
@@ -305,15 +298,10 @@ class VehicleDailyFareApplicationService:
             if first > yesterday:
                 continue
             org = str(fare.organization_id)
-            key = (org, first)
-            if key not in closed_cache:
-                closed_cache[key] = await self._operating_days.closed_days(
-                    organization_id=org, start=first, end=yesterday
-                )
             async with uow_factory() as uow:
                 collected = await uow.income.daily_totals_between(start=first, end=yesterday)
             row = self._vehicle_report(
-                fare, first, yesterday, today, closed_cache[key], collected, True
+                fare, first, yesterday, today, collected, True
             )
             missing = [d.day for d in row.days if d.status in ("missing", "partial")]
             if missing:
@@ -344,13 +332,13 @@ class VehicleDailyFareApplicationService:
 
     @staticmethod
     def _vehicle_report(
-        fare: VehicleDailyFare, start: date, end: date, today: date, closed: set[date],
+        fare: VehicleDailyFare, start: date, end: date, today: date,
         collected: dict[tuple[str, date], Decimal], include_days: bool,
         expense: Decimal = _ZERO,
     ) -> DailyFareVehicleReportDTO:
         vid = str(fare.vehicle_id)
         expected_total = collected_total = shortfall = _ZERO
-        expected_days = collected_days = partial = missing = off = closed_n = 0
+        expected_days = collected_days = partial = missing = off = 0
         days: list[DailyFareDayDTO] = []
         day = start
         while day <= end:
@@ -358,9 +346,6 @@ class VehicleDailyFareApplicationService:
             collected_total += got
             if day > today:
                 status, expected = "upcoming", _ZERO
-            elif day in closed:
-                status, expected = "closed", _ZERO
-                closed_n += 1
             elif day in fare.off_days:
                 status, expected = "off", _ZERO
                 off += 1
@@ -395,7 +380,7 @@ class VehicleDailyFareApplicationService:
             collected_amount=_money(collected_total), shortfall_amount=_money(shortfall),
             expense_amount=_money(expense), net_amount=_money(collected_total - expense),
             expected_days=expected_days, collected_days=collected_days, partial_days=partial,
-            missing_days=missing, off_days=off, closed_days=closed_n, days=days,
+            missing_days=missing, off_days=off, days=days,
         )
 
     async def _require_daily_bus(self, organization_id: str, vehicle_id: str) -> None:

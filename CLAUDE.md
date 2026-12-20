@@ -1891,8 +1891,8 @@ A vehicle has a `vehicle_type` (label only) and exactly one `service_mode`: `mon
 - **`VehicleDailyFare` holds what is expected; `Income(daily_vehicle)` is what was collected.**
   Never store a collection twice, and never let a daily bus's money enter a student figure.
 - **A fare change is a new rate** (`effective_from`), never an edit of an old one, and it may not
-  reach a closed month. Days off are per bus; organization closures come from `transport_ops`
-  through `OperatingDaysPort`.
+  reach a closed month. Days off are per bus only: school-wide closures (ADR-0052) do not
+  apply to a daily bus, which may run on a school holiday.
 - **The shortfall is summed per day**, so one over-collected day cannot hide a missed one.
 - **Students cannot be assigned to a `daily_fare` bus** (409). The reverse is not enforced:
   students already on a bus switched to `daily_fare` stay on its monthly invoices.

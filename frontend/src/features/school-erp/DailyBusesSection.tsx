@@ -34,7 +34,6 @@ const STATUS_LABEL: Record<DailyFareDayStatus, string> = {
   partial: "Part paid",
   missing: "Missing",
   off: "Day off",
-  closed: "Closed",
   not_scheduled: "Not a working day",
   upcoming: "Upcoming",
 };

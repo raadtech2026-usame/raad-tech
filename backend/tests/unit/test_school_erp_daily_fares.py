@@ -9,7 +9,7 @@ from decimal import Decimal
 from raad.core.errors.exceptions import ConflictError, DomainError, NotFoundError
 from raad.modules.school_erp.application.commands import RecordExpenseCommand, RecordIncomeCommand
 from raad.modules.school_erp.application.daily_fares import VehicleDailyFareApplicationService
-from raad.modules.school_erp.application.ports import OperatingDaysPort, VehicleServicePort
+from raad.modules.school_erp.application.ports import VehicleServicePort
 from raad.modules.school_erp.domain.entities import ClosedPeriod
 from raad.modules.school_erp.domain.value_objects import BillingPeriod, OrganizationId
 from test_school_erp_application import (
@@ -28,14 +28,6 @@ TODAY = datetime(2026, 9, 16, 8, 0, tzinfo=timezone.utc)
 MON_TO_SAT = [0, 1, 2, 3, 4, 5]
 
 
-class _Days(OperatingDaysPort):
-    def __init__(self) -> None:
-        self.closed: set[date] = set()
-
-    async def closed_days(self, *, organization_id, start, end):
-        return {d for d in self.closed if start <= d <= end}
-
-
 class _Vehicles(VehicleServicePort):
     def __init__(self) -> None:
         self.modes = {BUS: "daily_fare", OTHER_BUS: "monthly_students"}
@@ -47,11 +39,10 @@ class _Vehicles(VehicleServicePort):
 class DailyFareTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.clock = FixedClock(TODAY)
-        self.days = _Days()
         self.vehicles = _Vehicles()
         self.service = VehicleDailyFareApplicationService(
             clock=self.clock, id_generator=SequentialIdGenerator(),
-            operating_days=self.days, vehicles=self.vehicles,
+            vehicles=self.vehicles,
         )
         self.erp = make_service()
         self.uow = FakeSchoolErpUnitOfWork()
@@ -134,20 +125,20 @@ class DailyFareTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bus.shortfall_amount, "130.00")
         self.assertEqual(report.shortfall_amount, "130.00")
 
-    async def test_off_days_and_closures_are_not_expected(self) -> None:
+    async def test_off_days_are_not_expected_and_school_closures_do_not_apply(self) -> None:
         await self._fare()
         await self.service.mark_off_day(
             organization_id=ORG, vehicle_id=BUS, day=date(2026, 9, 3), reason="technical",
             note="Brake repair", actor=self.actor, uow=self.uow,
         )
-        self.days.closed = {date(2026, 9, 4)}
         report, bus = await self._report()
         status = {d.day: d for d in bus.days}
         self.assertEqual(status[date(2026, 9, 3)].status, "off")
         self.assertEqual(status[date(2026, 9, 3)].off_reason, "technical")
-        self.assertEqual(status[date(2026, 9, 4)].status, "closed")
-        self.assertEqual((bus.off_days, bus.closed_days, bus.expected_days), (1, 1, 12))
-        self.assertEqual(report.expected_amount, "120.00")
+        # 4 September could be a school holiday; a daily bus is still expected to run.
+        self.assertEqual(status[date(2026, 9, 4)].status, "missing")
+        self.assertEqual((bus.off_days, bus.expected_days), (1, 13))
+        self.assertEqual(report.expected_amount, "130.00")
 
     async def test_clearing_an_off_day_makes_it_expected_again(self) -> None:
         await self._fare()
@@ -246,16 +237,15 @@ class DailyFareTests(unittest.IsolatedAsyncioTestCase):
         again = await self.service.collect_due_reminders(uow_factory=lambda: self.uow)
         self.assertEqual(again, [])
 
-    async def test_reminder_ignores_off_days_and_closures(self) -> None:
+    async def test_reminder_ignores_off_days_only(self) -> None:
         await self._fare()
         for d in (9, 10, 11, 12):
             await self.service.mark_off_day(
                 organization_id=ORG, vehicle_id=BUS, day=date(2026, 9, d), reason="holiday",
                 note=None, actor=self.actor, uow=self.uow,
             )
-        self.days.closed = {date(2026, 9, 14), date(2026, 9, 15)}
         due = await self.service.collect_due_reminders(uow_factory=lambda: self.uow)
-        self.assertEqual(due, [])
+        self.assertEqual(due[0].missing_days, [date(2026, 9, 14), date(2026, 9, 15)])
 
     async def test_report_range_is_bounded(self) -> None:
         with self.assertRaises(DomainError):

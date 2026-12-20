@@ -50,7 +50,6 @@ function report(days: DailyFareReport["vehicles"][number]["days"] = []): DailyFa
         partialDays: 0,
         missingDays: 3,
         offDays: 0,
-        closedDays: 0,
         days,
       },
     ],

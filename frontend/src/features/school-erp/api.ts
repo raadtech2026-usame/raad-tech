@@ -1013,7 +1013,6 @@ export type DailyFareDayStatus =
   | "partial"
   | "missing"
   | "off"
-  | "closed"
   | "not_scheduled"
   | "upcoming";
 
@@ -1038,7 +1037,6 @@ export interface DailyFareVehicleReport {
   partialDays: number;
   missingDays: number;
   offDays: number;
-  closedDays: number;
   days: DailyFareDay[];
 }
 
@@ -1078,7 +1076,6 @@ interface DailyFareReportWire {
     partial_days: number;
     missing_days: number;
     off_days: number;
-    closed_days: number;
     days: {
       day: string;
       status: DailyFareDayStatus;
@@ -1125,7 +1122,6 @@ export async function getDailyFareReport(
       partialDays: v.partial_days,
       missingDays: v.missing_days,
       offDays: v.off_days,
-      closedDays: v.closed_days,
       days: v.days.map((d) => ({
         day: d.day,
         status: d.status,
