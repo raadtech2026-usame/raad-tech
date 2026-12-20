@@ -48,10 +48,15 @@ from the students' monthly bus finance.
 ## Consequences
 
 - Nothing is expected from any bus until an Org Admin sets a fare: no existing figure changes.
-- **Not enforced:** students assigned to a bus that is switched to `daily_fare` stay on its monthly
-  invoices until moved. `transport_ops` holds the assignment and `fleet_device` the mode; the two
-  are not coupled by a rule here. The edit form says so. A guard on assignment is a separate
-  decision.
+- **Students and daily buses (amendment, same day).** Assigning a student to a `daily_fare` bus is
+  refused (409) through `transport_ops`' `VehicleServiceModePort`. The reverse is not enforced:
+  switching a bus that already has students to `daily_fare` leaves them on its monthly invoices
+  until moved (`fleet_device` cannot read assignments). The edit form says so.
+- **Reminders (amendment, same day).** A job (`remind_missing_daily_fares`, hourly, on by default,
+  `RAAD_WORKERS__DAILY_FARE_REMINDERS=false` disables it) tells every active Org Admin of an
+  organization which of its daily buses had days up to *yesterday* without the full fare, once
+  per day (`reminded_through`, migration `e2f3a4b5c6d7`). It looks back 7 days at most, ignores off
+  days and closures, and never includes today. Days are UTC dates.
 - Closures are organization-wide (ADR-0052). A bus-specific absence is an off day.
 - The report is capped at 366 days and refuses mixed currencies, as every finance total does.
 - **Not verified against PostgreSQL**: the migration SQL was generated offline and the repository

@@ -493,6 +493,35 @@ class CommandImmutabilityTests(unittest.TestCase):
         self.assertIs(command.actor, actor)
 
 
+class _Modes:
+    def __init__(self, daily: set[str]) -> None:
+        self.daily = daily
+
+    async def is_daily_fare(self, vehicle_id: str) -> bool:
+        return vehicle_id in self.daily
+
+
+class DailyFareBusGuardTests(unittest.IsolatedAsyncioTestCase):
+    """ADR-0070: a daily-fare bus carries no enrolled students."""
+
+    async def test_assigning_a_student_to_a_daily_fare_bus_is_refused(self) -> None:
+        from raad.core.errors.exceptions import ConflictError
+
+        service, uow = make_service()
+        service._vehicle_modes = _Modes({VALID_VEHICLE_ULID})
+        seed_student_and_route(uow)
+        with self.assertRaises(ConflictError):
+            await service.assign_student_to_route(make_assign_command(), uow=uow)
+        self.assertEqual(len(uow.student_assignments.by_id), 0)
+
+    async def test_a_monthly_bus_is_still_accepted(self) -> None:
+        service, uow = make_service()
+        service._vehicle_modes = _Modes(set())
+        seed_student_and_route(uow)
+        dto = await service.assign_student_to_route(make_assign_command(), uow=uow)
+        self.assertEqual(dto.status, "active")
+
+
 class AssignStudentToRouteTests(unittest.IsolatedAsyncioTestCase):
     async def test_assign_adds_to_repository_and_commits(self) -> None:
         service, uow = make_service()

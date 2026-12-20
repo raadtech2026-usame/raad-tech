@@ -572,6 +572,7 @@ class VehicleDailyFareModel(AuditedTableMixin, Base):
     rates_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     off_days_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     ended_on: Mapped[date | None] = mapped_column(DATE, nullable=True)
+    reminded_through: Mapped[date | None] = mapped_column(DATE, nullable=True)
 
     __table_args__ = (
         Index("ux_erp_vehicle_daily_fares__org_vehicle", "organization_id", "vehicle_id", unique=True),

@@ -698,6 +698,7 @@ def vehicle_daily_fare_to_model(
         ]
     )
     model.ended_on = fare.ended_on
+    model.reminded_through = fare.reminded_through
     return model
 
 
@@ -716,4 +717,5 @@ def model_to_vehicle_daily_fare(model: VehicleDailyFareModel) -> VehicleDailyFar
             for o in json.loads(model.off_days_json or "[]")
         ],
         ended_on=model.ended_on,
+        reminded_through=model.reminded_through,
     )

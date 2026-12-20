@@ -237,6 +237,11 @@ class WorkerSettings(BaseModel):
     #: Hourly. Each threshold is sent once whatever the interval, so this only bounds how late
     #: in the day an alert can arrive.
     staff_document_expiry_interval_seconds: float = 3600.0
+    #: ADR-0070 — tell Org Admins which daily buses did not collect their fare. On by default:
+    #: it only writes notifications, only for buses that have a fare set, and each missing day
+    #: is told once.
+    daily_fare_reminders: bool = True
+    daily_fare_reminder_interval_seconds: float = 3600.0
     #: ADR-0052 §4 — create each day's trips from the route timetable. Opt-in per deployment,
     #: like automatic invoices: it puts trips in front of drivers without anyone pressing a
     #: button. The manual "Generate the next 7 days" action works either way.

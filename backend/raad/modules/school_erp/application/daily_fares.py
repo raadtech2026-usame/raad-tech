@@ -13,6 +13,7 @@ missing: it is never silently dropped.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -100,6 +101,23 @@ class DailyFareReportDTO:
     shortfall_amount: str
     missing_days: int
     vehicles: list[DailyFareVehicleReportDTO]
+
+
+@dataclass(frozen=True)
+class MissingFareReminderDTO:
+    """One bus with days that were expected and not (fully) collected, not yet told to anyone."""
+
+    fare_id: str
+    organization_id: str
+    vehicle_id: str
+    currency: str
+    missing_days: list[date]
+    shortfall_amount: str
+    through: date
+
+
+#: A first reminder looks back this far at most, so a long-forgotten fare does not flood.
+_REMINDER_LOOKBACK_DAYS = 7
 
 
 class VehicleDailyFareApplicationService:
@@ -251,6 +269,63 @@ class VehicleDailyFareApplicationService:
             missing_days=sum(r.missing_days + r.partial_days for r in rows),
             vehicles=rows,
         )
+
+    # ---- reminders (ADR-0070) -------------------------------------------------------------
+
+    async def collect_due_reminders(
+        self, *, uow_factory: Callable[[], SchoolErpUnitOfWork]
+    ) -> list[MissingFareReminderDTO]:
+        """Buses with days up to yesterday that were expected and not (fully) collected, since the
+        last reminder. Today is never included: it is not over. Runs unscoped (a worker)."""
+        today = self._clock.now().date()
+        yesterday = today - timedelta(days=1)
+        async with uow_factory() as uow:
+            fares = await uow.vehicle_daily_fares.list_all()
+        reminders: list[MissingFareReminderDTO] = []
+        closed_cache: dict[tuple[str, date], set[date]] = {}
+        for fare in fares:
+            first = max(
+                yesterday - timedelta(days=_REMINDER_LOOKBACK_DAYS - 1),
+                (fare.reminded_through + timedelta(days=1)) if fare.reminded_through else date.min,
+                fare.rates[0].effective_from if fare.rates else date.max,
+            )
+            if first > yesterday:
+                continue
+            org = str(fare.organization_id)
+            key = (org, first)
+            if key not in closed_cache:
+                closed_cache[key] = await self._operating_days.closed_days(
+                    organization_id=org, start=first, end=yesterday
+                )
+            async with uow_factory() as uow:
+                collected = await uow.income.daily_totals_between(start=first, end=yesterday)
+            row = self._vehicle_report(
+                fare, first, yesterday, today, closed_cache[key], collected, True
+            )
+            missing = [d.day for d in row.days if d.status in ("missing", "partial")]
+            if missing:
+                reminders.append(
+                    MissingFareReminderDTO(
+                        fare_id=fare.id, organization_id=org, vehicle_id=str(fare.vehicle_id),
+                        currency=fare.currency, missing_days=missing,
+                        shortfall_amount=row.shortfall_amount, through=yesterday,
+                    )
+                )
+            else:
+                # Nothing to tell: record that these days were looked at, so they are not
+                # re-examined every hour.
+                await self.mark_reminded(fare.id, yesterday, uow=uow_factory())
+        return reminders
+
+    async def mark_reminded(
+        self, fare_id: str, through: date, *, uow: SchoolErpUnitOfWork
+    ) -> None:
+        async with uow:
+            for fare in await uow.vehicle_daily_fares.list_all():
+                if fare.id == fare_id:
+                    fare.mark_reminded(through)
+                    await uow.commit()
+                    return
 
     # ---- helpers --------------------------------------------------------------------------
 

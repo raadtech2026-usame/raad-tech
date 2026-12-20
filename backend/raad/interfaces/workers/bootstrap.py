@@ -46,6 +46,7 @@ from raad.core.workers.health import WorkerHealthRegistry
 from raad.core.workers.lifecycle import WorkerLifecycle
 from raad.core.workers.scheduler import IntervalScheduler, LockPort, ScheduledJob
 from raad.core.tenancy.principal import SYSTEM_PRINCIPAL
+from raad.modules.school_erp.application.daily_fares import VehicleDailyFareApplicationService
 from raad.modules.school_erp.application.ports import SchoolErpUnitOfWork
 from raad.modules.school_erp.application.services import (
     ParentFinanceApplicationService,
@@ -67,6 +68,7 @@ from raad.interfaces.workers.daily_operations_jobs import (
 from raad.modules.transport_ops.application.operations_services import (
     DailyOperationsApplicationService,
 )
+from raad.interfaces.workers.daily_fare_reminders import notify_missing_daily_fares
 from raad.interfaces.workers.staff_document_alerts import (
     notify_expiring_staff_documents as send_staff_document_alerts,
 )
@@ -78,7 +80,10 @@ from raad.interfaces.workers.scheduler import SchedulerWorker
 from raad.modules.billing.application.ports import BillingUnitOfWork
 from raad.modules.billing.application.services import BillingApplicationService
 from raad.modules.fleet_device.application.ports import FleetDeviceUnitOfWork
-from raad.modules.fleet_device.application.services import DeviceApplicationService
+from raad.modules.fleet_device.application.services import (
+    DeviceApplicationService,
+    VehicleApplicationService,
+)
 from raad.modules.fleet_device.events.subscribers import publish_av_attributes_query
 from raad.modules.tracking.application.ports import TrackingUnitOfWork
 from raad.modules.tracking.application.services import TrackingApplicationService
@@ -275,6 +280,30 @@ def _register_scheduled_jobs(
             _body,
         )
 
+    async def remind_missing_daily_fares() -> None:
+        """ADR-0070 — see `daily_fare_reminders.py`. Registered unless
+        `RAAD_WORKERS__DAILY_FARE_REMINDERS=false`."""
+
+        async def _body() -> None:
+            sent = await notify_missing_daily_fares(
+                fare_service=container.resolve(VehicleDailyFareApplicationService),
+                vehicle_service=container.resolve(VehicleApplicationService),
+                user_service=container.resolve(UserApplicationService),
+                notification_service=container.resolve(NotificationApplicationService),
+                school_erp_uow=lambda: container.resolve(SchoolErpUnitOfWork),
+                fleet_uow=lambda: container.resolve(FleetDeviceUnitOfWork),
+                iam_uow=lambda: container.resolve(IamUnitOfWork),
+                notifications_uow=lambda: container.resolve(NotificationsUnitOfWork),
+            )
+            if sent:
+                logger.info("daily_fare_reminders_sent", extra={"count": sent})
+
+        await _with_lock(
+            "remind_missing_daily_fares",
+            int(settings.workers.daily_fare_reminder_interval_seconds),
+            _body,
+        )
+
     async def generate_daily_trips() -> None:
         """ADR-0052 §4 — registered only when `RAAD_WORKERS__AUTO_GENERATE_TRIPS=true`.
         Idempotent: the plan skips any bus, date and period that already has a trip."""
@@ -416,6 +445,14 @@ def _register_scheduled_jobs(
                 name="notify_expiring_staff_documents",
                 interval_seconds=settings.workers.staff_document_expiry_interval_seconds,
                 handler=notify_expiring_staff_documents,
+            )
+        )
+    if settings.workers.daily_fare_reminders:
+        scheduler.register(
+            ScheduledJob(
+                name="remind_missing_daily_fares",
+                interval_seconds=settings.workers.daily_fare_reminder_interval_seconds,
+                handler=remind_missing_daily_fares,
             )
         )
     scheduler.register(

@@ -209,6 +209,33 @@ class DailyFareTests(unittest.IsolatedAsyncioTestCase):
                 note=None, actor=self.actor, uow=self.uow,
             )
 
+    async def test_reminder_lists_missing_days_once_and_skips_today(self) -> None:
+        await self._fare()
+        await self._collect(date(2026, 9, 14), "10.00")  # Monday: fully collected
+        due = await self.service.collect_due_reminders(uow_factory=lambda: self.uow)
+        self.assertEqual(len(due), 1)
+        reminder = due[0]
+        # Lookback is 7 days ending yesterday (Tue 15th): 9th..15th, Sunday 13th is not a working day.
+        self.assertEqual(
+            reminder.missing_days,
+            [date(2026, 9, d) for d in (9, 10, 11, 12, 15)],
+        )
+        self.assertNotIn(date(2026, 9, 16), reminder.missing_days)
+        await self.service.mark_reminded(reminder.fare_id, reminder.through, uow=self.uow)
+        again = await self.service.collect_due_reminders(uow_factory=lambda: self.uow)
+        self.assertEqual(again, [])
+
+    async def test_reminder_ignores_off_days_and_closures(self) -> None:
+        await self._fare()
+        for d in (9, 10, 11, 12):
+            await self.service.mark_off_day(
+                organization_id=ORG, vehicle_id=BUS, day=date(2026, 9, d), reason="holiday",
+                note=None, actor=self.actor, uow=self.uow,
+            )
+        self.days.closed = {date(2026, 9, 14), date(2026, 9, 15)}
+        due = await self.service.collect_due_reminders(uow_factory=lambda: self.uow)
+        self.assertEqual(due, [])
+
     async def test_report_range_is_bounded(self) -> None:
         with self.assertRaises(DomainError):
             await self._report(start=date(2025, 1, 1), end=date(2026, 9, 1))

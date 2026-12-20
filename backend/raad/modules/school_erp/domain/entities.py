@@ -2251,8 +2251,10 @@ class VehicleDailyFare(_AggregateRoot):
         rates: list[DailyFareRate],
         off_days: list[DailyFareOffDay],
         ended_on: date | None = None,
+        reminded_through: date | None = None,
     ) -> None:
         super().__init__()
+        self.reminded_through = reminded_through
         self.id = id
         self.organization_id = organization_id
         self.vehicle_id = vehicle_id
@@ -2320,6 +2322,12 @@ class VehicleDailyFare(_AggregateRoot):
             return False
         self._changed("off_day_cleared", clock, actor_id)
         return True
+
+    def mark_reminded(self, through: date) -> None:
+        """Missing days up to `through` have been told to the Org Admin; never told twice. Not an
+        event: it is bookkeeping for the reminder job, not a change anyone needs to be told of."""
+        if self.reminded_through is None or through > self.reminded_through:
+            self.reminded_through = through
 
     def rate_on(self, day: date) -> DailyFareRate | None:
         current: DailyFareRate | None = None

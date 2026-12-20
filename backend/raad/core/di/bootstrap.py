@@ -180,6 +180,7 @@ from raad.modules.reporting.infra.renderers import (
 )
 from raad.core.di.transport_staff_adapters import (
     FleetVehicleDirectoryAdapter,
+    FleetVehicleServiceModeAdapter,
     FleetVehicleSummaryAdapter,
 )
 from raad.modules.transport_ops.application.ports import VehicleSummaryPort
@@ -397,6 +398,7 @@ def build_container(settings: Settings) -> Container:
         StudentAssignmentApplicationService(
             clock=container.resolve(Clock),
             id_generator=container.resolve(IdGenerator),
+            vehicle_modes=FleetVehicleServiceModeAdapter(container),
         ),
     )
 
