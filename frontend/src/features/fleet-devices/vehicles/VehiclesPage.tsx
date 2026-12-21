@@ -47,6 +47,12 @@ function formatDateTime(iso: string): string {
   });
 }
 
+const SERVICE_MODE_FILTERS: FilterChipOption[] = [
+  { id: "all", label: "All buses", tone: "neutral" },
+  { id: "monthly_students", label: "Monthly (students)", tone: "success" },
+  { id: "daily_fare", label: "Daily fare", tone: "warning" },
+];
+
 const STATUS_FILTERS: FilterChipOption[] = [
   { id: "all", label: "All statuses", tone: "neutral" },
   { id: "active", label: "Active", tone: "success" },
@@ -263,6 +269,7 @@ export function VehiclesPage() {
   );
 
   const activeStatusFilter = filters.status ?? "all";
+  const activeServiceModeFilter = filters.service_mode ?? "all";
 
   const kpiStats = useMemo(() => {
     let active = 0;
@@ -315,6 +322,11 @@ export function VehiclesPage() {
       </div>
 
       <div className={styles.toolbar}>
+        <FilterChips
+          options={SERVICE_MODE_FILTERS}
+          activeId={activeServiceModeFilter}
+          onSelect={(id) => setFilter("service_mode", id === "all" ? null : id)}
+        />
         <FilterChips
           options={STATUS_FILTERS}
           activeId={activeStatusFilter}

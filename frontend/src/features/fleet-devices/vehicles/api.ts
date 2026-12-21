@@ -79,7 +79,7 @@ function toVehicle(wire: VehicleWire): Vehicle {
 
 /** `GET /vehicles` (API Contracts §4.2) — paginated/filterable/sortable via `usePaginatedQuery`.
  * Whitelist confirmed against `modules/fleet_device/infra/repositories.py`'s
- * `SqlAlchemyVehicleRepository`: filterable `organization_id`/`status`, sortable
+ * `SqlAlchemyVehicleRepository`: filterable `organization_id`/`status`/`service_mode`, sortable
  * `plate_no`/`status`/`created_at`/`updated_at`, searchable `plate_no`/`label`. Not yet
  * scope-filtered server-side (CLAUDE.md's own flagged, system-wide gap — every `list_page` still
  * applies an unrestricted `TenantRegionScope`), matching every other list endpoint in this

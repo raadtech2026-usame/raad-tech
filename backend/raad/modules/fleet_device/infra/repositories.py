@@ -96,6 +96,7 @@ class SqlAlchemyVehicleRepository(
     filterable_fields = {
         "organization_id": FilterField(column="organization_id"),
         "status": FilterField(column="status"),
+        "service_mode": FilterField(column="service_mode"),
     }
     sortable_fields = {
         "plate_no": "plate_no",
