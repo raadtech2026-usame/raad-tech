@@ -9,11 +9,13 @@ vi.mock("./api", () => ({
   downloadReport: vi.fn(),
   listParentsForReportPicker: vi.fn(),
   listVehiclesForReportPicker: vi.fn(),
+  listDailyBusesForReportPicker: vi.fn(),
   listOrganizationsForReportPicker: vi.fn(),
 }));
 
 import {
   downloadReport,
+  listDailyBusesForReportPicker,
   listOrganizationsForReportPicker,
   listParentsForReportPicker,
   listReportCatalog,
@@ -86,6 +88,29 @@ describe("ReportsPage — organization Report Center", () => {
     vi.mocked(downloadReport).mockReset().mockResolvedValue(undefined);
     vi.mocked(listParentsForReportPicker).mockReset().mockResolvedValue([{ id: "parent-1", label: "Fatima Ali" }]);
     vi.mocked(listVehiclesForReportPicker).mockReset().mockResolvedValue([{ id: "vehicle-1", label: "KBZ 123A" }]);
+  });
+
+  it("offers only daily buses, and the collection-status filter, on the Daily Bus Collection Report", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listReportCatalog).mockResolvedValue([
+      {
+        key: "org.daily_fares",
+        title: "Daily Bus Collection Report",
+        description: "Daily buses: expected fare against collected.",
+        scope: "organization",
+        accepts: ["start", "end", "vehicle_id", "status"],
+        category: "financial",
+      },
+    ]);
+    vi.mocked(listDailyBusesForReportPicker).mockReset().mockResolvedValue([{ id: "bus-1", label: "T-100 · Caasi" }]);
+    renderPage();
+
+    await user.click(await screen.findByText("Daily Bus Collection Report"));
+    await user.type(screen.getByLabelText(/Daily bus/), "T");
+    expect(await screen.findByText("T-100 · Caasi")).toBeInTheDocument();
+    expect(listDailyBusesForReportPicker).toHaveBeenCalled();
+    expect(listVehiclesForReportPicker).not.toHaveBeenCalled();
+    expect(screen.getByText("Collection status")).toBeInTheDocument();
   });
 
   it("shows no filters until a report is selected, then only that report's own accepts list", async () => {

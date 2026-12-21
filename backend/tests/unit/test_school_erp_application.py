@@ -1604,6 +1604,37 @@ class FeePlanTests(_Base):
         )
 
 
+class _Modes:
+    def __init__(self, modes: dict[str, str]) -> None:
+        self._modes = modes
+
+    async def service_mode(self, *, organization_id: str, vehicle_id: str) -> str | None:
+        return self._modes.get(vehicle_id)
+
+
+class DailyIncomeOnlyForDailyBusesTests(_Base):
+    def _cmd(self, income_type: str, vehicle_id: str | None) -> RecordIncomeCommand:
+        return RecordIncomeCommand(
+            organization_id=ORG, category_id=None, amount="10.00", currency="USD",
+            occurred_on=date(2026, 9, 1), description=None, reference=None,
+            actor=self.actor, income_type=income_type, vehicle_id=vehicle_id,
+        )
+
+    async def test_daily_income_is_refused_for_a_monthly_bus_and_allowed_for_a_daily_one(self) -> None:
+        service = SchoolErpApplicationService(
+            clock=CLOCK, id_generator=SequentialIdGenerator(),
+            vehicles=_Modes({BUS_1: "monthly_students", BUS_2: "daily_fare"}),
+        )
+        with self.assertRaises(ConflictError):
+            await service.record_income(self._cmd("daily_vehicle", BUS_1), uow=self.uow)
+        with self.assertRaises(DomainError):
+            await service.record_income(self._cmd("daily_vehicle", None), uow=self.uow)
+        ok = await service.record_income(self._cmd("daily_vehicle", BUS_2), uow=self.uow)
+        self.assertEqual(ok.vehicle_id, BUS_2)
+        other = await service.record_income(self._cmd("other", None), uow=self.uow)
+        self.assertEqual(other.income_type, "other")
+
+
 class OverdueSweepTests(_Base):
     async def test_sweep_marks_only_past_due_unsettled_invoices(self) -> None:
         service = SchoolErpApplicationService(

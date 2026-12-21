@@ -71,6 +71,7 @@ from raad.modules.school_erp.application.commands import (
     VoidStudentPaymentCommand,
 )
 from raad.modules.school_erp.application.ports import (
+    VehicleServicePort,
     SchoolErpUnitOfWork,
     StudentTransportContextPort,
 )
@@ -310,9 +311,12 @@ class SchoolErpApplicationService:
         clock: Clock,
         id_generator: IdGenerator,
         transport_context: StudentTransportContextPort | None = None,
+        vehicles: VehicleServicePort | None = None,
     ) -> None:
         self._clock = clock
         self._id_generator = id_generator
+        #: Optional like `transport_context`: when absent the daily-bus rule below is not checked.
+        self._vehicles = vehicles
         #: Optional so the service is constructible in a test or a CLI without wiring
         #: `transport_ops`. When absent, invoices are issued with no transport context — the
         #: same outcome as a student with no assignment, which is already a supported case.
@@ -692,11 +696,36 @@ class SchoolErpApplicationService:
     # Income / Expense
     # ==========================================================================================
 
+    async def _require_daily_bus_for_daily_income(
+        self, *, income_type: str | None, organization_id: str, vehicle_id: str | None
+    ) -> None:
+        """ADR-0071: a daily collection belongs to a daily-fare bus, so it can be recorded for no
+        other. (The Daily buses tab is the only screen that offers it.)"""
+        if self._vehicles is None or _income_type(income_type) is not IncomeType.DAILY_VEHICLE:
+            return
+        if not vehicle_id:
+            raise DomainError("A daily collection must name the daily bus it came from")
+        mode = await self._vehicles.service_mode(
+            organization_id=organization_id, vehicle_id=vehicle_id
+        )
+        if mode is None:
+            raise NotFoundError("Vehicle not found")
+        if mode != "daily_fare":
+            raise ConflictError(
+                "Daily vehicle income can only be recorded for a daily-fare bus. "
+                "Change the vehicle's service to daily fare first."
+            )
+
     async def record_income(
         self, command: RecordIncomeCommand, *, uow: SchoolErpUnitOfWork
     ) -> IncomeDTO:
         _enforce_own_organization(
             actor=command.actor, organization_id=command.organization_id
+        )
+        await self._require_daily_bus_for_daily_income(
+            income_type=command.income_type,
+            organization_id=command.organization_id,
+            vehicle_id=command.vehicle_id,
         )
         async with uow:
             await _ensure_open(uow, command.organization_id, command.occurred_on)
@@ -753,6 +782,15 @@ class SchoolErpApplicationService:
             _enforce_own_organization(
                 actor=command.actor, organization_id=str(income.organization_id)
             )
+            if (
+                _income_type(command.income_type) is not income.income_type
+                or (command.vehicle_id or None) != (str(income.vehicle_id) if income.vehicle_id else None)
+            ):
+                await self._require_daily_bus_for_daily_income(
+                    income_type=command.income_type,
+                    organization_id=str(income.organization_id),
+                    vehicle_id=command.vehicle_id,
+                )
             await _ensure_open(
                 uow, str(income.organization_id), income.occurred_on, command.occurred_on
             )
