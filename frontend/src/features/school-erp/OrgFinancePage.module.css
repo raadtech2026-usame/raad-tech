@@ -367,3 +367,30 @@
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
+
+/* Daily buses: the row buttons (Days / Add expense / Change fare) are the point of the table, so
+   they stay pinned to the right edge while the figures scroll beneath them, instead of sitting
+   past the end of a wide table where nobody finds them. */
+.stickyActions thead th:last-child,
+.stickyActions tbody td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--color-bg-surface);
+  box-shadow: -8px 0 8px -8px rgba(15, 23, 42, 0.18);
+}
+
+.stickyActions thead th:last-child {
+  background: var(--color-bg-subtle);
+}
+
+.stickyActions tbody tr:hover td:last-child {
+  background: var(--color-bg-subtle);
+}
+
+/* A cell that may wrap (the fare + working days line is long) so it stops stretching the table. */
+.wrapCell {
+  white-space: normal !important;
+  min-width: 170px;
+  max-width: 240px;
+}

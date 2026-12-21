@@ -218,7 +218,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
               : "No vehicle is set to the daily-fare service. Change a vehicle's service to \"Daily fare\" in Fleet → Vehicles."}
           </p>
         ) : (
-          <table className={styles.table}>
+          <table className={`${styles.table} ${styles.stickyActions}`}>
             <thead>
               <tr>
                 <th>Bus</th><th>Fare</th><th>Expected</th><th>Collected</th><th>Missing</th><th>Missing days</th><th>Expenses</th><th>Profit</th><th />
@@ -231,7 +231,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
                 return (
                   <tr key={bus.id}>
                     <td className={styles.strong}>{bus.label}</td>
-                    <td>{describeFare(fare)}</td>
+                    <td className={styles.wrapCell}>{describeFare(fare)}</td>
                     <td>{r ? formatAmount(r.expectedAmount, r.currency) : "—"}</td>
                     <td>{r ? formatAmount(r.collectedAmount, r.currency) : "—"}</td>
                     <td>{r ? formatAmount(r.shortfallAmount, r.currency) : "—"}</td>
