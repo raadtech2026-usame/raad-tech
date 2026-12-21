@@ -218,6 +218,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
               : "No vehicle is set to the daily-fare service. Change a vehicle's service to \"Daily fare\" in Fleet → Vehicles."}
           </p>
         ) : (
+          <div className={styles.tableScroll}>
           <table className={`${styles.table} ${styles.stickyActions}`}>
             <thead>
               <tr>
@@ -258,6 +259,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </CardBody>
 
@@ -273,6 +275,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
           {detail.isLoading || !selectedReport ? (
             <p className={styles.note}>Loading…</p>
           ) : (
+            <div className={styles.tableScroll}>
             <table className={styles.table}>
               <thead>
                 <tr><th>Day</th><th>Status</th><th>Expected</th><th>Collected</th><th /></tr>
@@ -317,6 +320,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
                   ))}
               </tbody>
             </table>
+            </div>
           )}
         </CardBody>
       )}
