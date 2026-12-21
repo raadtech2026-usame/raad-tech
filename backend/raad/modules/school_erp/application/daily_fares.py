@@ -253,6 +253,13 @@ class VehicleDailyFareApplicationService:
             income_currencies = await uow.income.daily_currencies_between(start=start, end=end)
             expenses = await uow.expenses.sum_by_vehicle_between(start=start, end=end)
             expense_currencies = await uow.expenses.currencies_between(start=start, end=end)
+        # A fare left behind by a bus that is no longer a daily bus is not part of this report.
+        fares = [
+            f for f in fares
+            if await self._vehicles.service_mode(
+                organization_id=organization_id, vehicle_id=str(f.vehicle_id)
+            ) == "daily_fare"
+        ]
         currency = _ensure_single_currency(
             {f.currency for f in fares}, income_currencies, expense_currencies,
             figure="The daily-fare report",

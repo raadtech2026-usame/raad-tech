@@ -949,6 +949,13 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             total_row=["TOTAL RECEIVABLES", "", "", "", "", f"{total:.2f}", ""],
         )
 
+    def _daily_fare_status(v) -> str:
+        """`paid` = nothing missing, `unpaid` = something expected and nothing collected,
+        otherwise `partial` — the same words the payment-status filter already uses."""
+        if Decimal(v.shortfall_amount) <= 0:
+            return "paid"
+        return "unpaid" if Decimal(v.collected_amount) <= 0 else "partial"
+
     async def daily_fares_report(request: ReportRequest) -> ReportTable:
         """ADR-0070: each daily bus's expected fare against what it collected, with the days
         that are missing. Collected is the ordinary `daily_vehicle` income (nothing is stored
@@ -967,32 +974,47 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
         names = await _vehicle_names(
             container, request, {v.vehicle_id for v in report.vehicles}
         )
+        wanted = request.status
+        shown = []
+        for v in report.vehicles:
+            status = _daily_fare_status(v)
+            if wanted in ("paid", "partial", "unpaid") and status != wanted:
+                continue
+            shown.append((v, status))
         rows = [
             [
                 _vehicle_label(names, v.vehicle_id),
+                status.title(),
                 v.expected_days,
                 v.collected_days,
                 v.partial_days,
                 v.missing_days,
-                v.off_days + v.closed_days,
+                v.off_days,
                 v.expected_amount,
                 v.collected_amount,
                 v.shortfall_amount,
+                v.expense_amount,
+                v.net_amount,
             ]
-            for v in report.vehicles
+            for v, status in shown
         ]
         return ReportTable(
             title="Daily Bus Collection Report",
             subtitle=f"Expected against collected, {start.isoformat()} to {end.isoformat()}",
             headers=[
-                "Vehicle", "Expected days", "Collected days", "Partial days", "Missing days",
-                "Days off", "Expected", "Collected", "Missing amount",
+                "Vehicle", "Status", "Expected days", "Collected days", "Partial days",
+                "Missing days", "Days off", "Expected", "Collected", "Missing amount",
+                "Expenses", "Profit",
             ],
             rows=rows,
+            numeric_columns=[2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             metadata={
+                "Buses shown": str(len(rows)),
                 "Expected": report.expected_amount,
                 "Collected": report.collected_amount,
                 "Missing amount": report.shortfall_amount,
+                "Expenses": report.expense_amount,
+                "Profit": report.net_amount,
                 "Currency": report.currency or "—",
             },
         )
@@ -2192,7 +2214,7 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             scope="organization",
             build=daily_fares_report,
             roles=_ORG_ROLES,
-            accepts=("start", "end", "vehicle_id"),
+            accepts=("start", "end", "vehicle_id", "status"),
             category="financial",
         ),
         ReportDefinition(

@@ -271,6 +271,27 @@ interface VehiclePickerWire {
   id: string;
   plate_no: string;
   label: string | null;
+  service_mode?: string;
+}
+
+/** ADR-0070/0071: the Daily Bus Collection Report lists only buses that run on a daily fare, so
+ * the picker offers no other vehicle. The vehicle list has no service-mode filter, so this reads
+ * the page and keeps the daily buses. */
+export async function listDailyBusesForReportPicker(search: string): Promise<ReportPickerOption[]> {
+  const query = buildOffsetListQuery({
+    page: 1,
+    pageSize: 100,
+    sort: { field: "plate_no", direction: "asc" },
+    filters: {},
+    search,
+  });
+  const wire = await apiRequest<OffsetPageWire<VehiclePickerWire>>(`/vehicles?${query}`);
+  return wire.data
+    .filter((vehicle) => vehicle.service_mode === "daily_fare")
+    .map((vehicle) => ({
+      id: vehicle.id,
+      label: vehicle.label ? `${vehicle.plate_no} · ${vehicle.label}` : vehicle.plate_no,
+    }));
 }
 
 export async function listVehiclesForReportPicker(search: string): Promise<ReportPickerOption[]> {

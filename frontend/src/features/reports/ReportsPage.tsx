@@ -20,6 +20,7 @@ import {
   listParentsForReportPicker,
   listReportCatalog,
   listStudentsForReportPicker,
+  listDailyBusesForReportPicker,
   listVehiclesForReportPicker,
   previewReport,
   type DownloadReportParams,
@@ -196,6 +197,14 @@ const STATUS_OPTIONS: { value: ReportStatus | ""; label: string }[] = [
   { value: "unpaid", label: "Unpaid" },
 ];
 
+/** Daily Bus Collection Report: who has paid their fare and who is behind. */
+const DAILY_FARE_STATUS_OPTIONS: { value: ReportStatus | ""; label: string }[] = [
+  { value: "", label: "All buses" },
+  { value: "paid", label: "Paid in full" },
+  { value: "partial", label: "Partly collected (behind)" },
+  { value: "unpaid", label: "Nothing collected" },
+];
+
 const ATTENDANCE_STATUS_OPTIONS: { value: ReportStatus | ""; label: string }[] = [
   { value: "", label: "All statuses" },
   { value: "present", label: "Present" },
@@ -289,7 +298,13 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
   const filterSummaryItems: ReportFilterSummaryItem[] = [];
   const currentPreview = previewParamsKey === JSON.stringify(currentParams()) ? preview : null;
   const isAttendance = definition.key === "org.student_attendance";
-  const statusOptions = isAttendance ? ATTENDANCE_STATUS_OPTIONS : STATUS_OPTIONS;
+  const isDailyFares = definition.key === "org.daily_fares";
+  const statusOptions = isAttendance
+    ? ATTENDANCE_STATUS_OPTIONS
+    : isDailyFares
+      ? DAILY_FARE_STATUS_OPTIONS
+      : STATUS_OPTIONS;
+  const statusLabel = isAttendance ? "Attendance status" : isDailyFares ? "Collection status" : "Payment status";
 
   if (accepts.has("parent_id")) {
     filterSummaryItems.push({ label: "Parent", value: parent?.label ?? "All parents" });
@@ -301,12 +316,12 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
     });
   }
   if (accepts.has("vehicle_id")) {
-    filterSummaryItems.push({ label: "Vehicle", value: vehicle?.label ?? "All vehicles" });
+    filterSummaryItems.push({ label: "Vehicle", value: vehicle?.label ?? (isDailyFares ? "All daily buses" : "All vehicles") });
   }
 
   if (accepts.has("status")) {
     filterSummaryItems.push({
-      label: isAttendance ? "Attendance status" : "Payment status",
+      label: statusLabel,
       value: statusOptions.find((option) => option.value === status)?.label ?? "All",
     });
   }
@@ -334,13 +349,13 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
             </FormField>
           )}
           {accepts.has("vehicle_id") && (
-            <FormField label="Vehicle" hint="Optional — narrows to one vehicle">
+            <FormField label={isDailyFares ? "Daily bus" : "Vehicle"} hint={isDailyFares ? "Optional — one daily bus, or all of them" : "Optional — narrows to one vehicle"}>
               <ReportEntitySelect
                 value={vehicle}
                 onChange={setVehicle}
-                fetchOptions={listVehiclesForReportPicker}
-                queryKey="report-vehicle"
-                placeholder="All vehicles"
+                fetchOptions={isDailyFares ? listDailyBusesForReportPicker : listVehiclesForReportPicker}
+                queryKey={isDailyFares ? "report-daily-bus" : "report-vehicle"}
+                placeholder={isDailyFares ? "All daily buses" : "All vehicles"}
                 emptyLabel="No vehicles found"
                 icon={<Truck size={14} />}
               />
@@ -376,7 +391,7 @@ function ReportDetailPanel({ definition }: { definition: ReportDefinition }) {
             </FormField>
           )}
           {accepts.has("status") && (
-            <FormField label={isAttendance ? "Attendance status" : "Payment status"}>
+            <FormField label={statusLabel}>
               <Select value={status} onChange={(e) => setStatus(e.target.value as ReportStatus | "")}>
                 {statusOptions.map((option) => (
                   <option key={option.value} value={option.value}>
