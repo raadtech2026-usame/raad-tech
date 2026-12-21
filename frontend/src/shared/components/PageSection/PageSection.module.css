@@ -9,7 +9,9 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--space-4);
+  /* A wide action (tabs plus a button) drops under the title rather than running off-screen. */
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
   min-height: 28px;
 }
 
@@ -41,7 +43,10 @@
 }
 
 .action {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--space-2);

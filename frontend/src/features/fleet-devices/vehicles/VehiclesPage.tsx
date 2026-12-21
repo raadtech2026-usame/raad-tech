@@ -200,14 +200,20 @@ export function VehiclesPage() {
           />
         ),
       },
-      {
-        id: "organization",
-        header: "Organization",
-        cell: ({ row }) => {
-          const name = organizationNameById.get(row.original.organizationId);
-          return name ? <span>{name}</span> : <MonoText>{row.original.organizationId}</MonoText>;
-        },
-      },
+      // An Org Admin sees only their own organization, so the column would repeat one value on
+      // every row and push the table past the screen.
+      ...(principal?.role === "org_admin"
+        ? []
+        : [
+            {
+              id: "organization",
+              header: "Organization",
+              cell: ({ row }: { row: { original: Vehicle } }) => {
+                const name = organizationNameById.get(row.original.organizationId);
+                return name ? <span>{name}</span> : <MonoText>{row.original.organizationId}</MonoText>;
+              },
+            },
+          ]),
       {
         id: "students",
         header: "Students",
@@ -253,7 +259,7 @@ export function VehiclesPage() {
         cell: ({ row }) => <span>{formatDate(row.original.createdAt)}</span>,
       },
     ],
-    [organizationNameById, studentCountsQuery.data],
+    [organizationNameById, studentCountsQuery.data, principal?.role],
   );
 
   const activeStatusFilter = filters.status ?? "all";

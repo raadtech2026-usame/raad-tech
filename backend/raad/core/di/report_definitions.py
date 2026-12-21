@@ -956,10 +956,13 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             return "paid"
         return "unpaid" if Decimal(v.collected_amount) <= 0 else "partial"
 
+    _DAY_LABELS = {"collected": "Collected", "partial": "Part paid", "missing": "Missing", "off": "Day off"}
+
     async def daily_fares_report(request: ReportRequest) -> ReportTable:
-        """ADR-0070: each daily bus's expected fare against what it collected, with the days
-        that are missing. Collected is the ordinary `daily_vehicle` income (nothing is stored
-        twice); the shortfall is summed per day so one generous day never hides a missed one."""
+        """ADR-0070/0071: every daily bus, day by day — what was expected, what was collected and
+        what is missing — with each bus's expenses and profit in the summary strip. Collected is
+        the ordinary `daily_vehicle` income (nothing is stored twice); the shortfall is summed per
+        day so one generous day never hides a missed one. Every cell is text (`ReportTable`)."""
         uow = _scoped(container, SchoolErpUnitOfWork, request)
         start, end = _window(request)
         report = await container.resolve(VehicleDailyFareApplicationService).report(
@@ -967,7 +970,7 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             start=start,
             end=end,
             vehicle_id=request.vehicle_id,
-            include_days=False,
+            include_days=True,
             actor=request.principal,
             uow=uow,
         )
@@ -975,47 +978,61 @@ def register_report_definitions(catalog: ReportCatalog, container: Container) ->
             container, request, {v.vehicle_id for v in report.vehicles}
         )
         wanted = request.status
-        shown = []
+        rows: list[list[str]] = []
+        summaries: dict[str, str] = {}
+        total_expected = total_collected = total_missing = Decimal("0.00")
+        shown = 0
         for v in report.vehicles:
             status = _daily_fare_status(v)
             if wanted in ("paid", "partial", "unpaid") and status != wanted:
                 continue
-            shown.append((v, status))
-        rows = [
-            [
-                _vehicle_label(names, v.vehicle_id),
-                status.title(),
-                v.expected_days,
-                v.collected_days,
-                v.partial_days,
-                v.missing_days,
-                v.off_days,
-                v.expected_amount,
-                v.collected_amount,
-                v.shortfall_amount,
-                v.expense_amount,
-                v.net_amount,
-            ]
-            for v, status in shown
-        ]
+            shown += 1
+            label = _vehicle_label(names, v.vehicle_id)
+            if label in summaries:
+                label = f"{label} ({v.vehicle_id[-4:]})"
+            summaries[label] = (
+                f"{status.title()} · expected {v.expected_amount} · collected "
+                f"{v.collected_amount} · missing {v.shortfall_amount} · expenses "
+                f"{v.expense_amount} · profit {v.net_amount} {v.currency}"
+            )
+            for d in v.days:
+                if d.status not in _DAY_LABELS:
+                    continue
+                expected = Decimal(d.expected)
+                collected = Decimal(d.collected)
+                missing = max(expected - collected, Decimal("0.00"))
+                total_expected += expected
+                total_collected += collected
+                total_missing += missing
+                day_label = _DAY_LABELS[d.status]
+                if d.status == "off" and d.off_reason:
+                    day_label = f"Day off ({d.off_reason})"
+                rows.append(
+                    [
+                        label,
+                        d.day.isoformat(),
+                        day_label,
+                        d.expected,
+                        d.collected,
+                        f"{missing:.2f}",
+                    ]
+                )
         return ReportTable(
             title="Daily Bus Collection Report",
             subtitle=f"Expected against collected, {start.isoformat()} to {end.isoformat()}",
-            headers=[
-                "Vehicle", "Status", "Expected days", "Collected days", "Partial days",
-                "Missing days", "Days off", "Expected", "Collected", "Missing amount",
-                "Expenses", "Profit",
-            ],
+            headers=["Vehicle", "Date", "Day", "Expected", "Collected", "Missing"],
             rows=rows,
-            numeric_columns=[2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+            numeric_columns=[3, 4, 5],
+            total_row=[
+                "TOTAL", "", "", f"{total_expected:.2f}", f"{total_collected:.2f}",
+                f"{total_missing:.2f}",
+            ],
             metadata={
-                "Buses shown": str(len(rows)),
-                "Expected": report.expected_amount,
-                "Collected": report.collected_amount,
-                "Missing amount": report.shortfall_amount,
+                "Daily buses shown": str(shown),
                 "Expenses": report.expense_amount,
-                "Profit": report.net_amount,
+                "Profit (collected − expenses)": report.net_amount,
                 "Currency": report.currency or "—",
+                **summaries,
             },
         )
 

@@ -38,6 +38,9 @@
 }
 
 .titleBlock {
+  /* Takes the slack, so the search box keeps one width on every page instead of stretching
+     to whatever a short or long page title leaves over. */
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -66,8 +69,8 @@
 }
 
 .search {
-  flex: 1;
-  max-width: 380px;
+  flex: 0 1 340px;
+  min-width: 200px;
   margin-left: var(--space-4);
 }
 
@@ -385,7 +388,7 @@
 
 @media (max-width: 1280px) {
   .search {
-    max-width: 240px;
+    flex-basis: 260px;
   }
 
   .accountLabel {

@@ -476,6 +476,7 @@ def build_container(settings: Settings) -> Container:
             clock=container.resolve(Clock),
             id_generator=container.resolve(IdGenerator),
             transport_context=container.try_resolve(StudentTransportContextPort),
+            vehicles=FleetDeviceVehicleServiceAdapter(container),
         ),
     )
     container.bind_singleton(
