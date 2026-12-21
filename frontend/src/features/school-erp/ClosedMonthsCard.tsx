@@ -62,6 +62,7 @@ export function ClosedMonthsCard({ canManage }: { canManage: boolean }) {
         {closed.isError ? (
           <p role="alert" className={styles.note}>Could not load closed months.</p>
         ) : closed.data?.length ? (
+          <div className={styles.tableScroll}>
           <table className={styles.table}>
             <thead><tr><th>Month</th><th>Closed on</th><th /></tr></thead>
             <tbody>
@@ -78,6 +79,7 @@ export function ClosedMonthsCard({ canManage }: { canManage: boolean }) {
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <p className={styles.note}>{closed.isLoading ? "Loading…" : "No month is closed."}</p>
         )}
