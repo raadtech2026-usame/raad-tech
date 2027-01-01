@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bus } from "lucide-react";
 import { Button } from "../../shared/components/Button/Button";
@@ -25,9 +25,13 @@ import {
   type DailyFareDayStatus,
   type OffDayReason,
 } from "./api";
+import { DailyCollectionEntries } from "./DailyCollectionEntries";
 import styles from "./OrgFinancePage.module.css";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** A daily bus works all seven days; a day it does not work is marked off, one day at a time. */
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 const STATUS_LABEL: Record<DailyFareDayStatus, string> = {
   collected: "Collected",
@@ -55,7 +59,9 @@ function monthStart(): string {
 
 function describeFare(fare: DailyFare | undefined): string {
   if (!fare || fare.dailyFee === null) return "No fare set";
-  const days = fare.weekdays.map((d) => WEEKDAYS[d]).join(", ");
+  // Fares saved when working days were still chosen keep their gap until the fare is saved again.
+  const idle = EVERY_DAY.filter((d) => !fare.weekdays.includes(d)).map((d) => WEEKDAYS[d]);
+  const days = idle.length ? `not ${idle.join(", ")}` : "every day";
   return `${formatAmount(fare.dailyFee, fare.currency)} / day · ${days}`;
 }
 
@@ -66,7 +72,7 @@ type Dialog =
   | { kind: "expense"; bus: DailyBus };
 
 /**
- * ADR-0070. Daily buses must collect a fixed fare on every working day. This tab shows, per bus,
+ * ADR-0070. Daily buses must collect a fixed fare every day of the week. This tab shows, per bus,
  * what was expected, what arrived and what is missing, and lets the Org Admin set the fare, mark a
  * day off (breakdown, service, a day off) and record a day's collection. What is collected is
  * ordinary daily-vehicle income, so nothing is entered twice.
@@ -78,6 +84,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
   const [end, setEnd] = useState(isoDay(new Date()));
   const [selected, setSelected] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [correctingDay, setCorrectingDay] = useState<string | null>(null);
 
   const buses = useQuery({ queryKey: ["school-finance", "daily-buses"], queryFn: listDailyBuses });
   const fares = useQuery({ queryKey: ["school-finance", "daily-fares"], queryFn: listDailyFares });
@@ -105,7 +112,6 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
 
   // Form state for the open dialog.
   const [fee, setFee] = useState("");
-  const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5]);
   const [from, setFrom] = useState(isoDay(new Date()));
   const [reason, setReason] = useState<OffDayReason>("technical");
   const [note, setNote] = useState("");
@@ -117,7 +123,6 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
     if (next.kind === "fare") {
       const current = fareById.get(next.bus.id);
       setFee(current?.dailyFee ?? "");
-      setWeekdays(current && current.weekdays.length ? current.weekdays : [0, 1, 2, 3, 4, 5]);
       setFrom(isoDay(new Date()));
     } else if (next.kind === "off") {
       setDay(next.day);
@@ -135,7 +140,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
 
   const saveFare = useMutation({
     mutationFn: (busId: string) =>
-      setDailyFare(busId, { dailyFee: fee.trim(), currency, weekdays, effectiveFrom: from }),
+      setDailyFare(busId, { dailyFee: fee.trim(), currency, weekdays: EVERY_DAY, effectiveFrom: from }),
     onSuccess: () => { refresh(); toast.success("Fare saved", "Earlier days keep their old fare."); setDialog(null); },
     onError: onError("Could not save the fare"),
   });
@@ -184,7 +189,7 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
       <CardHeader
         icon={<Bus size={18} />}
         title="Daily buses"
-        subtitle="A daily bus must collect its fare every working day. Missing days are shown, never dropped."
+        subtitle="A daily bus must collect its fare every day, unless you mark that day off. Missing days are shown, never dropped."
       />
       <CardBody className={styles.filterRow}>
         <FormField label="From">
@@ -240,12 +245,24 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
                     <td>{r ? formatAmount(r.expenseAmount, r.currency) : "—"}</td>
                     <td className={styles.strong}>{r ? formatAmount(r.netAmount, r.currency) : "—"}</td>
                     <td className={styles.alignRight}>
-                      <Button size="sm" variant="secondary" onClick={() => setSelected(selected === bus.id ? null : bus.id)}>
+                      <Button size="sm" variant="secondary" onClick={() => {
+                        setSelected(selected === bus.id ? null : bus.id);
+                        setCorrectingDay(null);
+                      }}>
                         {selected === bus.id ? "Hide days" : "Days"}
                       </Button>{" "}
                       {canManage && (
                         <Button size="sm" variant="secondary" onClick={() => open({ kind: "expense", bus })}>
                           Add expense
+                        </Button>
+                      )}{" "}
+                      {canManage && fare?.dailyFee && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => open({ kind: "off", bus, day: isoDay(new Date()) })}
+                        >
+                          Day off
                         </Button>
                       )}{" "}
                       {canManage && (
@@ -284,7 +301,8 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
                 {selectedReport.days
                   .filter((d) => d.status !== "upcoming")
                   .map((d) => (
-                    <tr key={d.day}>
+                    <Fragment key={d.day}>
+                    <tr>
                       <td>{d.day}</td>
                       <td>
                         {STATUS_LABEL[d.status]}
@@ -314,9 +332,32 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
                           >
                             Expect again
                           </Button>
+                        )}{" "}
+                        {canManage && Number(d.collected) > 0 && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-expanded={correctingDay === d.day}
+                            onClick={() => setCorrectingDay(correctingDay === d.day ? null : d.day)}
+                          >
+                            {correctingDay === d.day ? "Close" : "Edit or undo"}
+                          </Button>
                         )}
                       </td>
                     </tr>
+                    {canManage && correctingDay === d.day && Number(d.collected) > 0 && (
+                      <tr>
+                        <td colSpan={5}>
+                          <DailyCollectionEntries
+                            vehicleId={selectedBus.id}
+                            busLabel={selectedBus.label}
+                            day={d.day}
+                            today={isoDay(new Date())}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   ))}
               </tbody>
             </table>
@@ -328,33 +369,15 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
       <ConfirmDialog
         open={dialog?.kind === "fare"}
         title={dialog?.kind === "fare" ? `Fare for ${dialog.bus.label}` : ""}
-        description="The new fare applies from the date you choose. Earlier days keep the fare they had."
+        description="The new fare applies from the date you choose. Earlier days keep the fare they had. The bus is expected to work all 7 days; mark a single day off when it does not."
         confirmLabel="Save fare"
         loading={saveFare.isPending}
-        confirmDisabled={!/^\d+(\.\d{1,2})?$/.test(fee.trim()) || Number(fee) <= 0 || weekdays.length === 0}
+        confirmDisabled={!/^\d+(\.\d{1,2})?$/.test(fee.trim()) || Number(fee) <= 0 || from === ""}
         onConfirm={() => dialog?.kind === "fare" && saveFare.mutate(dialog.bus.id)}
         onCancel={() => setDialog(null)}
       >
-        <FormField label={`Fare per working day (${currency})`}>
+        <FormField label={`Fare per day (${currency})`}>
           <Input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} aria-label="Daily fare" />
-        </FormField>
-        <FormField label="Working days">
-          <div>
-            {WEEKDAYS.map((name, index) => (
-              <label key={name} style={{ marginRight: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={weekdays.includes(index)}
-                  onChange={(e) =>
-                    setWeekdays((prev) =>
-                      e.target.checked ? [...prev, index].sort() : prev.filter((d) => d !== index),
-                    )
-                  }
-                />{" "}
-                {name}
-              </label>
-            ))}
-          </div>
         </FormField>
         <FormField label="Applies from">
           <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Applies from" />
@@ -364,9 +387,10 @@ export function DailyBusesSection({ canManage }: { canManage: boolean }) {
       <ConfirmDialog
         open={dialog?.kind === "off"}
         title={dialog?.kind === "off" ? `Day off — ${dialog.bus.label}` : ""}
-        description="No fare is expected from this bus on this day."
+        description="No fare is expected from this bus on this day, so it is taken off what the bus owes."
         confirmLabel="Mark day off"
         loading={markOff.isPending}
+        confirmDisabled={day === ""}
         onConfirm={() => dialog?.kind === "off" && markOff.mutate(dialog.bus.id)}
         onCancel={() => setDialog(null)}
       >

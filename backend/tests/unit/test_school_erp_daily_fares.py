@@ -6,8 +6,18 @@ import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from raad.core.errors.exceptions import ConflictError, DomainError, NotFoundError
-from raad.modules.school_erp.application.commands import RecordExpenseCommand, RecordIncomeCommand
+from raad.core.errors.exceptions import (
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    RuleViolationError,
+)
+from raad.modules.school_erp.application.commands import (
+    RecordExpenseCommand,
+    RecordIncomeCommand,
+    UpdateIncomeCommand,
+    VoidIncomeCommand,
+)
 from raad.modules.school_erp.application.daily_fares import VehicleDailyFareApplicationService
 from raad.modules.school_erp.application.ports import VehicleServicePort
 from raad.modules.school_erp.domain.entities import ClosedPeriod
@@ -55,7 +65,7 @@ class DailyFareTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def _collect(self, day: date, amount: str, vehicle=BUS):
-        await self.erp.record_income(
+        return await self.erp.record_income(
             RecordIncomeCommand(
                 organization_id=ORG, category_id=None, amount=amount, currency="USD",
                 occurred_on=day, description=None, reference=None, actor=self.actor,
@@ -199,6 +209,57 @@ class DailyFareTests(unittest.IsolatedAsyncioTestCase):
                 organization_id=ORG, vehicle_id=BUS, day=date(2026, 8, 20), reason="other",
                 note=None, actor=self.actor, uow=self.uow,
             )
+
+    async def _correct(self, income_id: str, day: date, amount: str) -> None:
+        await self.erp.update_income(
+            UpdateIncomeCommand(
+                income_id=income_id, category_id=None, amount=amount, currency="USD",
+                occurred_on=day, description=None, reference=None, actor=self.actor,
+                income_type="daily_vehicle", vehicle_id=BUS,
+            ),
+            uow=self.uow,
+        )
+
+    async def _undo(self, income_id: str) -> None:
+        await self.erp.void_income(
+            VoidIncomeCommand(income_id=income_id, reason="Entered by mistake", actor=self.actor),
+            uow=self.uow,
+        )
+
+    async def test_an_undone_collection_makes_the_day_missing_again(self) -> None:
+        await self._fare()
+        day = date(2026, 9, 14)
+        income = await self._collect(day, "10.00")
+        await self._undo(income.id)
+        _, row = await self._report(start=day, end=day)
+        self.assertEqual((row.days[0].status, row.collected_amount), ("missing", "0.00"))
+        self.assertEqual(row.shortfall_amount, "10.00")
+        with self.assertRaises(RuleViolationError):  # an undone entry cannot be edited back
+            await self._correct(income.id, day, "10.00")
+        await self._collect(day, "10.00")  # the right amount can be entered afresh
+        _, row = await self._report(start=day, end=day)
+        self.assertEqual((row.days[0].status, row.collected_amount), ("collected", "10.00"))
+
+    async def test_a_corrected_collection_moves_the_report(self) -> None:
+        await self._fare()
+        income = await self._collect(date(2026, 9, 14), "100.00")
+        await self._correct(income.id, date(2026, 9, 15), "4.00")
+        _, row = await self._report(start=date(2026, 9, 14), end=date(2026, 9, 15))
+        self.assertEqual([d.status for d in row.days], ["missing", "partial"])
+        self.assertEqual(row.collected_amount, "4.00")
+
+    async def test_a_closed_month_refuses_correcting_or_undoing(self) -> None:
+        income = await self._collect(date(2026, 8, 20), "10.00")
+        self.uow.closed_periods.items.append(
+            ClosedPeriod(
+                id="01J8Z3K9G6X8YV5T4N2RCLOSED", organization_id=OrganizationId(ORG),
+                period=BillingPeriod("2026-08"), closed_at=TODAY,
+            )
+        )
+        with self.assertRaises(ConflictError):
+            await self._undo(income.id)
+        with self.assertRaises(ConflictError):  # nor moved out of it
+            await self._correct(income.id, date(2026, 9, 14), "10.00")
 
     async def _expense(self, day: date, amount: str, vehicle=BUS) -> None:
         await self.erp.record_expense(
