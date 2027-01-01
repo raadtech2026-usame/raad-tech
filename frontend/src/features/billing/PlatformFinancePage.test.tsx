@@ -171,7 +171,8 @@ describe("PlatformFinancePage", () => {
     // absolute total.
     const callsBefore = vi.mocked(getPlatformPnl).mock.calls.length;
 
-    await user.selectOptions(screen.getByLabelText("Date range"), "this_year");
+    // Not "this_year": in January that is the same range as the default "this month".
+    await user.selectOptions(screen.getByLabelText("Date range"), "last_month");
 
     await waitFor(() =>
       expect(vi.mocked(getPlatformPnl).mock.calls.length).toBe(callsBefore + 1),

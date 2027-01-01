@@ -33,6 +33,7 @@ from raad.core.events.outbox import OutboxWriter
 from raad.core.ids.generator import UlidGenerator
 from raad.core.errors.handlers import resolve_integrity_error
 from raad.core.logging.context import principal_id_var
+from raad.core.pagination import FilterCondition, OffsetPageRequest
 from raad.core.tenancy.principal import Principal, Role
 from raad.core.tenancy.scope import TenantRegionScope
 from raad.core.time.clock import SystemClock
@@ -308,6 +309,16 @@ class ParentPaymentLedgerRepositoryTests(unittest.IsolatedAsyncioTestCase):
         async with self._uow(self.org_a) as uow:
             by_type = await uow.income.sum_by_type_between(**window)
             by_vehicle = await uow.income.sum_by_vehicle_and_type_between(**window)
+            # The Daily buses tab asks for one bus's collections on one day; a date bound as text
+            # is refused by asyncpg, which only a real database shows.
+            on_day = await uow.income.list_page(
+                OffsetPageRequest(page=1, page_size=100),
+                filters=[
+                    FilterCondition(field="vehicle_id", op="eq", value=self.bus),
+                    FilterCondition(field="occurred_on", op="eq", value="2026-09-05"),
+                    FilterCondition(field="income_type", op="eq", value="daily_vehicle"),
+                ],
+            )
             entries = await uow.income.list_for_vehicle_between(vehicle_id=VehicleId(self.bus), **window)
         async with self._uow(self.org_b) as uow:
             other_org = await uow.income.sum_by_type_between(**window)
@@ -317,6 +328,7 @@ class ParentPaymentLedgerRepositoryTests(unittest.IsolatedAsyncioTestCase):
             by_vehicle,
             {(self.bus, "daily_vehicle"): Decimal("60.00"), (self.bus, "other"): Decimal("100.00")},
         )
+        self.assertEqual(sorted(i.amount.amount for i in on_day.data), [Decimal("25.00"), Decimal("35.00")])
         self.assertEqual(len(entries), 3)
         self.assertEqual(str(entries[0].vehicle_id), self.bus)
         self.assertEqual(other_org, {})

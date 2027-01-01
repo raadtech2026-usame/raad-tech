@@ -724,7 +724,7 @@ class SqlAlchemyIncomeRepository(
         "organization_id": FilterField(column="organization_id"),
         "category_id": FilterField(column="category_id"),
         "currency": FilterField(column="currency"),
-        "occurred_on": FilterField(column="occurred_on"),
+        "occurred_on": FilterField(column="occurred_on", value_type=date),
         "reference": FilterField(column="reference"),
         "income_type": FilterField(column="income_type"),
         "vehicle_id": FilterField(column="vehicle_id"),
@@ -870,7 +870,7 @@ class SqlAlchemyExpenseRepository(
         "category_id": FilterField(column="category_id"),
         "vehicle_id": FilterField(column="vehicle_id"),
         "currency": FilterField(column="currency"),
-        "occurred_on": FilterField(column="occurred_on"),
+        "occurred_on": FilterField(column="occurred_on", value_type=date),
         "reference": FilterField(column="reference"),
         "is_voided": FilterField(column="is_voided", value_type=bool),
     }

@@ -62,6 +62,14 @@ from the students' monthly bus finance.
   organization which of its daily buses had days up to *yesterday* without the full fare, once
   per day (`reminded_through`, migration `e2f3a4b5c6d7`). It looks back 7 days at most, ignores off
   days and closures, and never includes today. Days are UTC dates.
+- **Seven days a week (amendment, 2027-01-01, user decision).** The fare form no longer asks for
+  working days: a daily bus works all seven, and a day it does not work is marked off one day at a
+  time ("Day off" on the bus's row), which removes it from what is expected. The API still takes
+  `weekdays`. A fare saved earlier keeps its own days until it is saved again, so no past figure
+  moves by itself.
+- **Correcting a collection (amendment, 2027-01-01).** The Days list offers "Edit or undo" on any
+  day with money. It uses the existing income update and void: undo voids the entry with a reason
+  (never deletes it) and the day becomes missing again. Both are refused in a closed month.
 - Closures are organization-wide (ADR-0052). A bus-specific absence is an off day.
 - The report is capped at 366 days and refuses mixed currencies, as every finance total does.
 - **Not verified against PostgreSQL**: the migration SQL was generated offline and the repository
